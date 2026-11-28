@@ -14,7 +14,9 @@ export type ListingActionKind =
   | "email"
   | "tickets"
   | "register"
-  | "online";
+  | "online"
+  /** V2 Phase 6.4/6.5: a promoted CTA ("featured button"). */
+  | "cta";
 
 export interface ListingAction {
   kind: ListingActionKind;
@@ -25,6 +27,69 @@ export interface ListingAction {
   external: boolean;
   /** For "call": the number to show and copy on devices that can't dial. */
   phone?: string;
+  /** A paid promoted CTA: brand colour, star icon, rel="sponsored", shown first. */
+  promoted?: boolean;
+  /** The promoted CTA's id, for the per-button counts. */
+  ctaId?: number;
+  /** A download-app CTA's store links; the phone picks its own store. */
+  stores?: { app_store: string | null; play_store: string | null } | null;
+}
+
+/** V2 Phase 6.4: a promoted CTA as the public listing API sends it (visible ones only). */
+export interface ApiListingCta {
+  id: number;
+  position: number;
+  type: "link" | "call" | "whatsapp" | "email" | "download_app";
+  label_key: string;
+  href: string | null;
+  stores: { app_store: string | null; play_store: string | null } | null;
+  external: boolean;
+}
+
+/** Button text for each CTA label key (custom labels are not in v1). */
+export const CTA_LABELS: Record<string, string> = {
+  book_now: "Book now",
+  order_online: "Order online",
+  shop_now: "Shop now",
+  get_a_quote: "Get a quote",
+  learn_more: "Learn more",
+  donate: "Donate",
+  join_us: "Join us",
+  call_now: "Call now",
+  chat_on_whatsapp: "Chat on WhatsApp",
+  send_email: "Send email",
+  get_the_app: "Get the app",
+};
+
+export function ctaLabel(labelKey: string): string {
+  return CTA_LABELS[labelKey] ?? "Learn more";
+}
+
+/** Promoted CTAs as actions, in their position order. Unsafe or empty links are dropped. */
+export function promotedActions(ctas: ApiListingCta[] | null | undefined): ListingAction[] {
+  return [...(ctas ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .flatMap((cta): ListingAction[] => {
+      const stores = cta.type === "download_app" ? cta.stores : null;
+      const href = stores ? webUrl(stores.app_store) ?? webUrl(stores.play_store) : safeCtaHref(cta.href);
+      if (!href) return [];
+      return [{
+        kind: "cta",
+        label: ctaLabel(cta.label_key),
+        href,
+        external: cta.external,
+        promoted: true,
+        ctaId: cta.id,
+        stores: stores ? { app_store: webUrl(stores.app_store), play_store: webUrl(stores.play_store) } : null,
+      }];
+    });
+}
+
+/** The backend builds CTA links; accept only web, tel: and mailto: links all the same. */
+function safeCtaHref(href: string | null): string | null {
+  if (!href) return null;
+  if (/^(tel|mailto):/i.test(href)) return href;
+  return webUrl(href);
 }
 
 export interface ListingActionSource {
@@ -35,6 +100,8 @@ export interface ListingActionSource {
   website?: string | null;
   whatsapp?: string | null;
   directionsUrl?: string | null;
+  /** V2 Phase 6.4: visible promoted CTAs; they lead the bar. */
+  ctas?: ApiListingCta[] | null;
   event?: {
     attendance_type?: string;
     purchase_method?: string;
@@ -75,12 +142,12 @@ function emailAddress(email?: string | null): string | null {
 }
 
 /**
- * Ordered actions for a listing.
+ * Ordered actions for a listing: promoted CTAs first (Phase 6.4), then
  * Business / community: Call, WhatsApp, Website, Directions, Email.
  * Event: Get tickets / Register, Join online, Directions (spec §4.1).
  */
 export function buildListingActions(source: ListingActionSource): ListingAction[] {
-  const actions: ListingAction[] = [];
+  const actions: ListingAction[] = promotedActions(source.ctas);
   const directions = webUrl(source.directionsUrl);
 
   if (source.type === "event") {
@@ -113,11 +180,12 @@ export function buildListingActions(source: ListingActionSource): ListingAction[
 }
 
 /**
- * Link attributes (spec Q-16): free links are never marked `sponsored`; contact
- * schemes (tel:, mailto:) and WhatsApp get no `rel`.
+ * Link attributes (spec Q-16): a paid CTA is `sponsored`; free links never are; contact
+ * schemes (tel:, mailto:) get no `rel`.
  */
 export function actionRel(action: ListingAction): string | undefined {
   if (!action.external) return undefined;
+  if (action.promoted) return "sponsored noopener noreferrer";
   if (action.kind === "whatsapp") return "noopener noreferrer";
   return "nofollow noopener noreferrer";
 }

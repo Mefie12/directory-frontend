@@ -208,6 +208,8 @@ export interface ListingManagementData extends EditableListingData {
  */
 export interface ListingLinkCheck {
   field: ListingLinkField;
+  /** Readable name from the backend, e.g. "Website" or "Featured button (book now)". */
+  label?: string;
   value: string | null;
   url: string | null;
   host: string | null;
@@ -217,7 +219,8 @@ export interface ListingLinkCheck {
   resolution?: ListingLinkResolution | null;
 }
 
-export type ListingLinkField = "website" | "whatsapp" | "tickets" | "registration" | "online";
+/** `cta:<id>` is a featured button (Phase 6.4). */
+export type ListingLinkField = "website" | "whatsapp" | "tickets" | "registration" | "online" | `cta:${number}`;
 
 /** V2 Phase 6.2: the destination resolver's latest result for a link's current value. */
 export interface ListingLinkResolution {
@@ -3470,14 +3473,19 @@ export function disableListingLink(
   input: { reason: string; block_domain: boolean },
   token?: string,
 ): Promise<{ data: AdminListingLinksRow }> {
-  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${field}/disable`, token, {
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/disable`, token, {
     method: "POST",
     body: JSON.stringify(input),
   });
 }
 
 export function restoreListingLink(listingSlug: string, field: ListingLinkCheck["field"], token?: string): Promise<{ data: AdminListingLinksRow }> {
-  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${field}/restore`, token, { method: "POST" });
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/restore`, token, { method: "POST" });
+}
+
+/** The URL segment for a link field: a featured button `cta:12` lives at `cta/12`. */
+function linkFieldPath(field: ListingLinkCheck["field"]): string {
+  return field.startsWith("cta:") ? `cta/${field.slice(4)}` : field;
 }
 
 // ----------------------------------------------------------------------------
@@ -3494,7 +3502,8 @@ export type ListingInteractionAction =
   | "email"
   | "tickets"
   | "register"
-  | "online";
+  | "online"
+  | "cta";
 
 interface InteractionTotals {
   /** YYYY-MM */
@@ -3512,6 +3521,8 @@ export interface ListingInteractionStats extends InteractionTotals {
     daily: { date: string; total: number }[];
     by_placement: Record<string, number>;
     by_device: Record<string, number>;
+    /** Phase 6.4: taps per featured button; label_key is null for one deleted since. */
+    by_cta?: { cta_id: number; label_key: string | null; total: number }[];
     views: number | null;
     /** Percent; null while page views aren't deduplicated. */
     click_through_rate: number | null;
@@ -3540,4 +3551,104 @@ export function getListingInteractionStats(slug: string, token?: string, month?:
 
 export function getOrganizationInteractionSummary(slug: string, token?: string): Promise<OrganizationInteractionSummary | null> {
   return interactionRequest(`/api/organizations/${encodeURIComponent(slug)}/interactions`, token);
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.4/6.5: promoted CTAs ("featured buttons"). The routes 404 while the
+// backend has LISTING_CTAS_ENABLED off; getListingCtas returns null then (and on
+// 403, for members who can't edit the listing), so the editor simply hides.
+// ----------------------------------------------------------------------------
+
+export type ListingCtaType = "link" | "call" | "whatsapp" | "email" | "download_app";
+
+export interface ListingCtaRow {
+  id: number;
+  position: number;
+  type: ListingCtaType;
+  label_key: string;
+  destination: Record<string, string | null>;
+  utm_enabled: boolean;
+  /** live | paused_plan (above the plan's slots) | disabled_by_admin | hidden (fails the link checks) */
+  state: "live" | "paused_plan" | "disabled_by_admin" | "hidden";
+  message: string | null;
+  href: string | null;
+  updated_at: string | null;
+}
+
+export interface ListingCtaManagement {
+  items: ListingCtaRow[];
+  /** How many the plan shows. */
+  slots: number;
+  /** The most a listing can ever hold. */
+  max: number;
+  /** The plan that allows one more, when this one doesn't. */
+  required_plan: string | null;
+}
+
+export interface ListingCtaInput {
+  type: ListingCtaType;
+  label_key?: string;
+  url?: string;
+  phone?: string;
+  country_code?: string;
+  message?: string;
+  email?: string;
+  subject?: string;
+  app_store_url?: string;
+  play_store_url?: string;
+  utm_enabled?: boolean;
+}
+
+/** A refused CTA change: field errors (422) or a plan limit (403 `entitlement_required`). */
+export class ListingCtaError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public errors: Record<string, string[]> = {},
+    public requiredPlan: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+async function ctaRequest<T>(path: string, token: string | undefined, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, { ...init, headers: getAuthHeaders(token), cache: "no-store" });
+  if (response.status === 204) return undefined as T;
+  const data = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    errors?: Record<string, string[]>;
+    required_plan?: string | null;
+  };
+  if (!response.ok) {
+    throw new ListingCtaError(data.message || data.error || "Something went wrong. Please try again.", response.status, data.errors ?? {}, data.required_plan ?? null);
+  }
+  return data as T;
+}
+
+const ctaPath = (slug: string) => `/api/listing/${encodeURIComponent(slug)}/ctas`;
+
+export async function getListingCtas(slug: string, token?: string): Promise<ListingCtaManagement | null> {
+  try {
+    return (await ctaRequest<{ data: ListingCtaManagement }>(ctaPath(slug), token)).data;
+  } catch (error) {
+    if (error instanceof ListingCtaError && (error.status === 404 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+export async function createListingCta(slug: string, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(ctaPath(slug), token, { method: "POST", body: JSON.stringify(input) })).data;
+}
+
+export async function updateListingCta(slug: string, id: number, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(`${ctaPath(slug)}/${id}`, token, { method: "PATCH", body: JSON.stringify(input) })).data;
+}
+
+export function deleteListingCta(slug: string, id: number, token?: string): Promise<void> {
+  return ctaRequest<void>(`${ctaPath(slug)}/${id}`, token, { method: "DELETE" });
+}
+
+export async function reorderListingCtas(slug: string, ids: number[], token?: string): Promise<ListingCtaManagement> {
+  return (await ctaRequest<{ data: ListingCtaManagement }>(`${ctaPath(slug)}/reorder`, token, { method: "POST", body: JSON.stringify({ ids }) })).data;
 }

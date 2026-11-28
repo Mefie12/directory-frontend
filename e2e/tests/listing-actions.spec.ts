@@ -94,3 +94,75 @@ test.describe("contact-action counts", () => {
     await expect(card.getByText("Call", { exact: true })).toBeVisible();
   });
 });
+
+/**
+ * V2 Phase 6.5: featured buttons (promoted CTAs, spec §4.2). The e2e stack runs with
+ * LISTING_CTAS_ENABLED=true. Seeded "Kumasi Kente Weavers" (Abena) is on Pro with a website
+ * on kente-weavers.example.com and two featured buttons: "Book now" (a link on a subdomain
+ * of that site) and "Send email", which is above Pro's one slot and so paused.
+ */
+const KENTE = "/businesses/kumasi-kente-weavers";
+
+test.describe("featured buttons", () => {
+  // The project runs against the legacy-auth stack, where the login page probes the session routes (404 by design).
+  test.beforeEach(async ({ guard, isMobile }) => {
+    test.skip(isMobile, "Desktop covers these; the bar's phone layout is tested above.");
+    guard.allow(404, /\/api\/session\//);
+  });
+
+  test("a Pro listing's featured button comes first, tagged and sponsored", async ({ page }) => {
+    await page.goto(KENTE);
+    const bar = page.getByRole("group", { name: "Get in touch" }).filter({ visible: true }).first();
+    const featured = bar.getByRole("link").first();
+
+    await expect(featured).toHaveText(/Book now/);
+    await expect(featured).toHaveAttribute("href", /^https:\/\/bookings\.kente-weavers\.example\.com\/visit\?utm_source=mefie/);
+    await expect(featured).toHaveAttribute("rel", /sponsored/);
+    // The second button is paused on Pro, so it never reaches the page.
+    await expect(page.getByRole("link", { name: /Send email/ })).toHaveCount(0);
+  });
+
+  test("the owner sees the paused button in the editor", async ({ page }) => {
+    await signIn(page, "vendorTwo");
+    await expect(page).toHaveURL(/\/dashboard\/org\/[^/?#]+$/);
+    await page.goto(`${page.url()}/listings/kumasi-kente-weavers`);
+
+    const editor = page.getByTestId("cta-editor").filter({ visible: true });
+    await expect(editor.getByRole("heading", { name: "Featured buttons" })).toBeVisible();
+    const rows = editor.getByTestId("cta-row");
+    await expect(rows.nth(0)).toContainText("Book now");
+    await expect(rows.nth(0)).toContainText("Live");
+    await expect(rows.nth(1)).toContainText("Send email");
+    await expect(rows.nth(1)).toContainText("Paused on your plan");
+    await expect(editor.getByText(/More featured buttons come with the Advance plan/)).toBeVisible();
+  });
+
+  test("blocking a domain hides both the featured button and the website", async ({ page, guard }) => {
+    // KNOWN ISSUE (auth.spec.ts): the admin dashboard widgets call stats endpoints that no longer exist.
+    guard.allow(404, /\/api\/admin\/(user_stats|listing_stats|vendor_growth|listing_growth|recent_activity)/);
+    await signIn(page, "admin");
+    await expect(page).toHaveURL(/\/dashboard/);
+    await page.goto("/dashboard/admin-links");
+    await page.getByRole("tab", { name: "Blocked domains" }).click();
+    await page.getByLabel("Domain", { exact: true }).fill("kente-weavers.example.com");
+    await page.getByLabel("Reason", { exact: true }).fill("End-to-end test block");
+    await page.getByRole("button", { name: "Block domain" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "kente-weavers.example.com" })).toBeVisible();
+
+    try {
+      await page.goto(KENTE);
+      const bar = page.getByRole("group", { name: "Get in touch" }).filter({ visible: true }).first();
+      await expect(bar).toBeVisible();
+      await expect(page.getByRole("link", { name: /Book now/ })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /kente-weavers\.example\.com/ })).toHaveCount(0);
+      await expect(bar.getByRole("link", { name: /^Website/ })).toHaveCount(0);
+    } finally {
+      // Leave the shared seeded data as it was.
+      await page.goto("/dashboard/admin-links");
+      await page.getByRole("tab", { name: "Blocked domains" }).click();
+      const row = page.getByRole("listitem").filter({ hasText: "kente-weavers.example.com" });
+      await row.getByRole("button", { name: "Unblock" }).click();
+      await expect(row).toHaveCount(0);
+    }
+  });
+});

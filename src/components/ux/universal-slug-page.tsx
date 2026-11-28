@@ -47,7 +47,7 @@ import { format12Hour, formatEventDateRange, formatEventTimeRange, formatShortDa
 import { ListingLocationCard } from "@/components/directory/listing-location-card";
 import { GetInTouchCard, ListingActionBar, StickyListingActions } from "@/components/directory/listing-actions";
 import { buildDirectionsUrl } from "@/lib/directory/directions";
-import { buildListingActions, isListingActionBarEnabled, type ListingAction } from "@/lib/directory/listing-actions";
+import { buildListingActions, isListingActionBarEnabled, type ApiListingCta, type ListingAction } from "@/lib/directory/listing-actions";
 import { ListingTrackingProvider, useTrackListingAction } from "@/components/directory/listing-tracking";
 import {
   BusinessAvailability,
@@ -214,6 +214,8 @@ interface ApiListingData {
     registration?: string | null;
     online?: string | null;
   };
+  /** V2 Phase 6.4: visible promoted CTAs ("featured buttons"); absent while they're off. */
+  ctas?: ApiListingCta[];
   google_plus_code?: string;
   latitude?: number;
   longitude?: number;
@@ -275,6 +277,7 @@ interface Provider {
   latitude?: number;
   longitude?: number;
   eventData?: ApiEventData;
+  ctas?: ApiListingCta[];
   businessHoursMode?: BusinessHoursMode;
   businessTimezone?: string | null;
 }
@@ -1562,6 +1565,7 @@ export default function UniversalSlugPage({
             longitude: listingData.longitude,
             eventData:
               listingData.type === "event" ? withCheckedEventLinks(listingData.event, listingData.links) : undefined,
+            ctas: listingData.ctas ?? [],
             businessHoursMode: listingData.business_hours_mode,
             businessTimezone: listingData.business_timezone,
           };
@@ -1726,6 +1730,7 @@ export default function UniversalSlugPage({
             })
           : null,
         event: providerData.eventData,
+        ctas: providerData.ctas,
       })
     : [];
   const effectiveBusinessHoursMode =
