@@ -4,7 +4,8 @@ import { proxyLaravelJson } from "@/lib/bff/proxy-laravel";
 type RouteContext = { params: Promise<{ listingSlug: string; field: string; action: string }> };
 
 // Only these exist on the backend; anything else is a 404 here so the BFF never forwards an arbitrary path.
-const FIELDS = new Set(["website", "whatsapp"]);
+// V2 Phase 6.2 added the event links; featured buttons have their own route (cta/[ctaId]/[action]).
+const FIELDS = new Set(["website", "whatsapp", "tickets", "registration", "online"]);
 const ACTIONS = new Set(["disable", "restore"]);
 
 export async function POST(request: NextRequest, context: RouteContext) {

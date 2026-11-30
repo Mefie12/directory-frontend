@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import {
   CalendarCheck,
   Check,
@@ -10,6 +10,7 @@ import {
   Globe,
   NavigationArrow,
   Phone,
+  Star,
   Ticket,
   VideoCamera,
   WhatsappLogo,
@@ -38,6 +39,7 @@ const ICONS: Record<ListingActionKind, Icon> = {
   tickets: Ticket,
   register: CalendarCheck,
   online: VideoCamera,
+  cta: Star,
 };
 
 const BASE =
@@ -56,6 +58,50 @@ function useCanDial(): boolean {
     return () => query.removeEventListener("change", update);
   }, []);
   return canDial;
+}
+
+/** Unique per action: several promoted CTAs share the kind "cta". */
+function actionKey(action: ListingAction): string {
+  return action.ctaId ? `cta-${action.ctaId}` : action.kind;
+}
+
+/** The phone's app store, or null on other devices (spec §4.2: desktop shows both stores). */
+function useStorePlatform(): "ios" | "android" | null {
+  // The user agent never changes, so there's nothing to subscribe to; the server snapshot is null.
+  return useSyncExternalStore(
+    noSubscription,
+    () => (/iPhone|iPad|iPod/i.test(navigator.userAgent) ? "ios" : /Android/i.test(navigator.userAgent) ? "android" : null),
+    () => null,
+  );
+}
+
+const noSubscription = () => () => undefined;
+
+/** A download-app CTA on a device without its own store: both store links. */
+function StoreReveal({ action, className, onOpen }: { action: ListingAction; className: string; onOpen: () => void }) {
+  return (
+    <Popover onOpenChange={(open) => open && onOpen()}>
+      <PopoverTrigger asChild>
+        <button type="button" className={className}>
+          <ActionContent action={action} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto p-2">
+        <div className="flex flex-col gap-1">
+          {action.stores?.app_store && (
+            <a href={action.stores.app_store} target="_blank" rel={actionRel(action)} className="rounded-lg px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50">
+              App Store<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+          {action.stores?.play_store && (
+            <a href={action.stores.play_store} target="_blank" rel={actionRel(action)} className="rounded-lg px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50">
+              Google Play<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function ActionContent({ action }: { action: ListingAction }) {
@@ -124,9 +170,10 @@ function ActionButton({
   disabled: boolean;
   canDial: boolean;
   className?: string;
-  onUse: (action: ListingAction["kind"]) => void;
+  onUse: (action: ListingAction) => void;
 }) {
-  const classes = cn(BASE, primary ? PRIMARY : SECONDARY, className);
+  const classes = cn(BASE, primary || action.promoted ? PRIMARY : SECONDARY, className);
+  const platform = useStorePlatform();
 
   // Preview mode: shown so the owner sees the layout, but never navigates.
   if (disabled) {
@@ -137,15 +184,24 @@ function ActionButton({
     );
   }
 
-  if (action.kind === "call" && !canDial) return <CallReveal action={action} className={classes} onReveal={() => onUse("call")} />;
+  if (action.kind === "call" && !canDial) return <CallReveal action={action} className={classes} onReveal={() => onUse(action)} />;
+
+  // A download-app CTA: the phone opens its own store; elsewhere, offer both stores.
+  const stores = action.stores;
+  let href = action.href;
+  if (stores) {
+    const own = platform === "ios" ? stores.app_store : platform === "android" ? stores.play_store : null;
+    if (own) href = own;
+    else if (stores.app_store && stores.play_store) return <StoreReveal action={action} className={classes} onOpen={() => onUse(action)} />;
+  }
 
   return (
     <a
-      href={action.href}
+      href={href}
       className={classes}
       target={action.external ? "_blank" : undefined}
       rel={actionRel(action)}
-      onClick={() => onUse(action.kind)}
+      onClick={() => onUse(action)}
     >
       <ActionContent action={action} />
     </a>
@@ -160,7 +216,7 @@ function MoreActions({
 }: {
   actions: ListingAction[];
   disabled: boolean;
-  onUse: (action: ListingAction["kind"]) => void;
+  onUse: (action: ListingAction) => void;
 }) {
   return (
     <DropdownMenu>
@@ -174,12 +230,12 @@ function MoreActions({
         {actions.map((action) => {
           const IconComponent = ICONS[action.kind];
           return (
-            <DropdownMenuItem key={action.kind} asChild disabled={disabled}>
+            <DropdownMenuItem key={actionKey(action)} asChild disabled={disabled}>
               <a
                 href={disabled ? undefined : action.href}
                 target={action.external ? "_blank" : undefined}
                 rel={actionRel(action)}
-                onClick={disabled ? undefined : () => onUse(action.kind)}
+                onClick={disabled ? undefined : () => onUse(action)}
                 className="flex cursor-pointer items-center gap-2 py-2"
               >
                 <IconComponent className="h-4 w-4 text-gray-500" weight="fill" aria-hidden="true" />
@@ -216,7 +272,8 @@ export function ListingActionBar({
   placement?: ListingInteractionPlacement;
 }) {
   const canDial = useCanDial();
-  const track = useTrackListingAction(placement);
+  const trackAction = useTrackListingAction(placement);
+  const track = (action: ListingAction) => trackAction(action.kind, action.ctaId);
   if (actions.length === 0) return null;
 
   const visible = actions.length > max ? actions.slice(0, max - 1) : actions;
@@ -226,7 +283,7 @@ export function ListingActionBar({
     <div className={cn("flex flex-wrap gap-2", className)} role="group" aria-label="Get in touch">
       {visible.map((action, index) => (
         <ActionButton
-          key={action.kind}
+          key={actionKey(action)}
           action={action}
           primary={index === 0}
           disabled={disabled}

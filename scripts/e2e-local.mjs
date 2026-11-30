@@ -72,6 +72,8 @@ const backendEnv = {
   VIEW_DEDUPE_ENABLED: "true",
   // V2 Phase 6.3: contact-action counts.
   LISTING_INTERACTIONS_ENABLED: "true",
+  // V2 Phase 6.4/6.5: featured buttons.
+  LISTING_CTAS_ENABLED: "true",
 };
 
 const frontendBase = {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { CursorClick, LockSimple } from "@phosphor-icons/react";
 import { getListingInteractionStats, type ListingInteractionAction, type ListingInteractionStats } from "@/lib/api";
 import { getAuthToken } from "@/lib/client-auth";
+import { ctaLabel } from "@/lib/directory/listing-actions";
 import { Button } from "@/components/ui/button";
 
 const ACTION_LABEL: Record<ListingInteractionAction, string> = {
@@ -15,6 +16,7 @@ const ACTION_LABEL: Record<ListingInteractionAction, string> = {
   tickets: "Tickets",
   register: "Register",
   online: "Join online",
+  cta: "Featured buttons",
 };
 
 const PLACEMENT_LABEL: Record<string, string> = {
@@ -155,6 +157,18 @@ export function ListingActionsCard({ listingSlug }: { listingSlug: string }) {
               />
             ))}
           </div>
+          {insights.by_cta && insights.by_cta.length > 0 && (
+            <div className="text-xs">
+            <BreakdownList
+              title="Featured buttons"
+              items={insights.by_cta.map((item) => ({
+                key: String(item.cta_id),
+                label: item.label_key ? ctaLabel(item.label_key) : "Removed button",
+                count: item.total,
+              }))}
+            />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 text-xs">
             <BreakdownList title="Where" items={breakdown(insights.by_placement, PLACEMENT_LABEL)} />
             <BreakdownList title="Device" items={breakdown(insights.by_device, DEVICE_LABEL)} />

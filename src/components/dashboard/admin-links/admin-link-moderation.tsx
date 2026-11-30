@@ -82,6 +82,7 @@ function resolutionNote(link: ListingLinkCheck): string | null {
  * V2 Phase 6.1 admin screen: every listing's website / WhatsApp link with its policy
  * status, take-down and restore, and the domain blocklist (spec §4.3 step 5).
  * 6.2: event links too, and where each link really leads (destination resolver).
+ * 6.5: featured buttons (promoted CTAs), named by the backend's `label`.
  * Platform permission: platform.listings.moderate (enforced by Laravel).
  */
 export default function AdminLinkModeration() {
@@ -229,7 +230,7 @@ function LinksPanel() {
                   const key = `${row.listing.id}-${link.field}`;
                   return (
                     <div key={link.field} className="flex flex-col gap-2 rounded-lg bg-gray-50 p-3 sm:flex-row sm:items-center">
-                      <span className="w-24 shrink-0 text-xs font-semibold uppercase text-gray-500">{FIELD_LABEL[link.field] ?? link.field}</span>
+                      <span className="w-28 shrink-0 text-xs font-semibold uppercase text-gray-500">{link.label ?? FIELD_LABEL[link.field] ?? link.field}</span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-mono text-sm text-gray-800" title={link.value ?? ""}>
                           {link.value}

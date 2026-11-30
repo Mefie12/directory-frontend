@@ -38,6 +38,7 @@ import {
 import { useAuth } from "@/context/auth-context";
 import { useRolePath } from "@/hooks/useRolePath";
 import { ListingActionsCard } from "@/components/dashboard/listing/listing-actions-card";
+import { ListingCtaEditor } from "@/components/dashboard/listing/listing-cta-editor";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1813,6 +1814,7 @@ export default function ListingDetailPage({ params, capabilities }: PageProps) {
         {titleBlock}
         {statsBlock}
         <ListingActionsCard listingSlug={slug} />
+          {canEdit && <ListingCtaEditor listingSlug={slug} />}
         {listingDetailsBlock}
         {socialLinksBlock}
         {openingHoursBlock}
@@ -1837,6 +1839,7 @@ export default function ListingDetailPage({ params, capabilities }: PageProps) {
           {titleBlock}
           {statsBlock}
           <ListingActionsCard listingSlug={slug} />
+          {canEdit && <ListingCtaEditor listingSlug={slug} />}
           {listingDetailsBlock}
           {socialLinksBlock}
           {openingHoursBlock}

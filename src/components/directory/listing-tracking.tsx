@@ -13,11 +13,11 @@ export function ListingTrackingProvider({ slug, children }: { slug: string | nul
 }
 
 /** A callback that reports a contact action used at `placement`; does nothing outside a provider. */
-export function useTrackListingAction(placement: ListingInteractionPlacement): (action: ListingActionKind) => void {
+export function useTrackListingAction(placement: ListingInteractionPlacement): (action: ListingActionKind, ctaId?: number) => void {
   const slug = useContext(ListingTrackingContext);
   return useCallback(
-    (action: ListingActionKind) => {
-      if (slug) trackListingAction(slug, action, placement);
+    (action: ListingActionKind, ctaId?: number) => {
+      if (slug) trackListingAction(slug, action, placement, ctaId);
     },
     [slug, placement],
   );

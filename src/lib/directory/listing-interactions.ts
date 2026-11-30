@@ -16,7 +16,13 @@ import { COOKIE_SESSION_SENTINEL } from "@/lib/auth-cookie";
 
 export type ListingInteractionPlacement = "bar" | "sticky" | "card" | "sidebar" | "map" | "event";
 
-export function trackListingAction(slug: string, action: ListingActionKind, placement: ListingInteractionPlacement): void {
+export function trackListingAction(
+  slug: string,
+  action: ListingActionKind,
+  placement: ListingInteractionPlacement,
+  /** Phase 6.4: which promoted CTA, for action "cta". */
+  ctaId?: number,
+): void {
   if (typeof window === "undefined" || !slug) return;
 
   const api = (process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk").replace(/\/$/, "");
@@ -29,7 +35,7 @@ export function trackListingAction(slug: string, action: ListingActionKind, plac
   try {
     void fetch(`${api}/api/listing/${encodeURIComponent(slug)}/interactions`, {
       method: "POST",
-      body: new URLSearchParams({ action, placement }),
+      body: new URLSearchParams({ action, placement, ...(action === "cta" && ctaId ? { cta_id: String(ctaId) } : {}) }),
       headers,
       keepalive: true,
       credentials: "omit",
