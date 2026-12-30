@@ -53,6 +53,8 @@ import {
 } from "@/components/ui/table";
 import Link from "next/link";
 import { getAuthToken } from "@/lib/client-auth";
+import { AdminDeleteUserDialog } from "@/components/account/admin-delete-user-dialog";
+import { formatDeletionDate } from "@/lib/account-deletion";
 
 // --- Types ---
 interface ActivityItem {
@@ -216,6 +218,7 @@ export default function UserDetailsPage() {
 
   // Dialog States
   const [deleteUserDialogOpen, setDeleteUserDialogOpen] = useState(false);
+  const [deletionScheduledFor, setDeletionScheduledFor] = useState<string | null>(null);
   const [deleteCardDialogOpen, setDeleteCardDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -387,12 +390,15 @@ export default function UserDetailsPage() {
         }
 
         const json = await response.json();
-        const rawData = json.data || json;
+        // Laravel nests the profile under `user`.
+        const payload = json.data || json;
+        const rawData = payload?.user ?? payload;
 
         if (!rawData) throw new Error("No data received from API");
 
         const mappedUser = transformUserData(rawData as ApiUserResponse);
         setUser(mappedUser);
+        setDeletionScheduledFor(rawData.deletion_scheduled_for ?? null);
       } catch (err: unknown) {
         console.error("Fetch Error:", err);
         setError(
@@ -411,36 +417,6 @@ export default function UserDetailsPage() {
   const handleEditUser = () => {
     if (user?.id) {
       router.push(`/dashboard/users/${user.id}/edit`);
-    }
-  };
-
-  const handleDeleteUser = async () => {
-    if (!user?.id) return;
-    setIsDeleting(true);
-
-    try {
-      const token = getAuthToken();
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
-
-      const response = await fetch(`${API_URL}/api/users/${user.id}`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to delete user");
-      }
-
-      setDeleteUserDialogOpen(false);
-      router.push("/dashboard/users");
-    } catch (error) {
-      console.error("Delete failed", error);
-      alert("Failed to delete user. Please try again.");
-    } finally {
-      setIsDeleting(false);
     }
   };
 
@@ -629,6 +605,10 @@ export default function UserDetailsPage() {
               </div>
             </div>
 
+            {deletionScheduledFor && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700">Due to be deleted on {formatDeletionDate(deletionScheduledFor)}</p>
+            )}
+
             {/* Actions Block */}
             <div className="w-full md:w-auto flex justify-center md:justify-end">
               <DropdownMenu>
@@ -644,13 +624,17 @@ export default function UserDetailsPage() {
                   <DropdownMenuItem onClick={handleEditUser}>
                     <Edit className="w-4 h-4 mr-2" /> Edit User
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => setDeleteUserDialogOpen(true)}
-                    className="text-red-600 focus:text-red-600 focus:bg-red-50"
-                  >
-                    <Trash2 className="w-4 h-4 mr-2" /> Delete User
-                  </DropdownMenuItem>
+                  {authUser?.features.account_deletion && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setDeleteUserDialogOpen(true)}
+                        className="text-red-600 focus:text-red-600 focus:bg-red-50"
+                      >
+                        <Trash2 className="w-4 h-4 mr-2" /> {deletionScheduledFor ? "Cancel deletion" : "Delete account"}
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -1131,32 +1115,15 @@ export default function UserDetailsPage() {
         )}
       </div>
 
-      {/* Delete User Confirmation Dialog */}
-      <AlertDialog
+      {/* V2 Phase 7: the same 30-day process the person can start themselves */}
+      <AdminDeleteUserDialog
+        userId={user.id}
+        name={user.name}
+        scheduledFor={deletionScheduledFor}
         open={deleteUserDialogOpen}
         onOpenChange={setDeleteUserDialogOpen}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete User Account?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete the
-              user account <strong>{user.name}</strong> and remove their data
-              from our servers.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteUser}
-              className="bg-red-600 hover:bg-red-700 text-white"
-              disabled={isDeleting}
-            >
-              {isDeleting ? "Deleting..." : "Delete Account"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onChanged={setDeletionScheduledFor}
+      />
 
       {/* Delete Card Confirmation Dialog */}
       <AlertDialog

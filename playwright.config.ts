@@ -64,5 +64,18 @@ export default defineConfig({
       testMatch: /workspaces\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], channel, baseURL: LEGACY_URL },
     },
+    // Last on purpose: they close (and then keep) accounts of their own.
+    {
+      name: "account-deletion-legacy",
+      testMatch: /account-deletion\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], channel, baseURL: LEGACY_URL },
+      metadata: { authMode: "legacy" },
+    },
+    {
+      name: "account-deletion-cookie",
+      testMatch: /account-deletion\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], channel, baseURL: COOKIE_URL },
+      metadata: { authMode: "cookie" },
+    },
   ],
 });
