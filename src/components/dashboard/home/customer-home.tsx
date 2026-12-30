@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { InviteFriendModal } from "@/components/dashboard/invite-friend-modal";
 import { ListingCoverMedia } from "@/components/directory/listing-cover-media";
+import { getAuthToken } from "@/lib/client-auth";
 
 // --- Types ---
 interface ListingItem {
@@ -216,14 +217,14 @@ export default function CustomerHome() {
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        const token = localStorage.getItem("authToken");
+        const token = getAuthToken();
         if (!token) return;
 
         const API_URL =
           process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
 
         const [bookmarksRes, eventsRes] = await Promise.all([
-          fetch(`${API_URL}/api/my_bookmarks`, {
+          fetch(`/api/my_bookmarks`, {
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: "application/json",

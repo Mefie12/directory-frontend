@@ -1,5 +1,6 @@
 "use client";
 
+import type { ListingManagementCapabilities } from "@/lib/api";
 import { use, useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -36,6 +37,8 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "@/context/auth-context";
 import { useRolePath } from "@/hooks/useRolePath";
+import { ListingActionsCard } from "@/components/dashboard/listing/listing-actions-card";
+import { ListingCtaEditor } from "@/components/dashboard/listing/listing-cta-editor";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,11 +73,17 @@ import { ListingImageGallery } from "@/components/dashboard/listing/listing-imag
 import { TicketTypeEditor } from "@/components/dashboard/listing/form/ticket-type-editor";
 import { VendorBillingCard } from "@/components/dashboard/manual-plans/vendor-billing-card";
 import { formatEventDateRange, formatEventTimeRange } from "@/lib/directory/event-formatting";
+import { getAuthToken } from "@/lib/client-auth";
 
 // --- Types ---
 
 type PageProps = {
   params: Promise<{ slug: string }>;
+  /**
+   * V2 workspaces: what the signed-in member may do to this listing (from
+   * GET /listing/{slug}/management). Omitted → every action shows, as before.
+   */
+  capabilities?: ListingManagementCapabilities;
 };
 
 interface ListingImage {
@@ -395,8 +404,11 @@ function SocialLink({
 
 // --- Main Component ---
 
-export default function ListingDetailPage({ params }: PageProps) {
+export default function ListingDetailPage({ params, capabilities }: PageProps) {
   const { slug } = use(params);
+  const canEdit = capabilities?.can_edit ?? true;
+  const canManageServices = capabilities?.can_manage_services ?? true;
+  const canReply = capabilities?.can_reply_to_reviews ?? true;
   const router = useRouter();
   const searchParams = useSearchParams();
   const { loading: authLoading } = useAuth();
@@ -446,7 +458,7 @@ export default function ListingDetailPage({ params }: PageProps) {
   const fetchListing = useCallback(async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
 
       const res = await fetch(`/api/listing/${slug}/show`, {
         headers: {
@@ -642,7 +654,7 @@ export default function ListingDetailPage({ params }: PageProps) {
     }
     setIsSubmittingReply(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       const res = await fetch(`/api/rating/${ratingSlug}/reply`, {
         method: "POST",
         headers: {
@@ -684,7 +696,7 @@ export default function ListingDetailPage({ params }: PageProps) {
 
   const fetchServices = useCallback(async () => {
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
 
       const res = await fetch(`/api/listings/${slug}/services`, {
         headers: {
@@ -735,7 +747,7 @@ export default function ListingDetailPage({ params }: PageProps) {
   // Uploads a File to S3 via the presigned-URL flow and returns the S3 key.
   const uploadServiceImage = useCallback(
     async (file: File): Promise<string | null> => {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       const presignRes = await fetch(`/api/listings/${slug}/services/presign`, {
         method: "POST",
         headers: {
@@ -806,7 +818,7 @@ export default function ListingDetailPage({ params }: PageProps) {
     }
     setIsSubmittingServices(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       for (const row of validRows) {
         const imageKey = row.imageFile
           ? await uploadServiceImage(row.imageFile)
@@ -867,7 +879,7 @@ export default function ListingDetailPage({ params }: PageProps) {
     }
     setIsSavingEdit(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       const payload: Record<string, unknown> = {
         name: editData.name.trim(),
         description: editData.description,
@@ -909,7 +921,7 @@ export default function ListingDetailPage({ params }: PageProps) {
     setDeletingServiceSlug(serviceSlug);
     setIsDeletingService(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       const res = await fetch(`/api/services/${serviceSlug}`, {
         method: "DELETE",
         headers: {
@@ -933,7 +945,7 @@ export default function ListingDetailPage({ params }: PageProps) {
   const handleDelete = async () => {
     setIsDeleting(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
 
       const res = await fetch(`/api/listing/${slug}`, {
         method: "DELETE",
@@ -1156,14 +1168,16 @@ export default function ListingDetailPage({ params }: PageProps) {
         <h3 className="font-semibold text-gray-900 text-sm flex items-center gap-2">
           <Briefcase className="w-4 h-4 text-[#93C01F]" /> Services
         </h3>
-        <Button
-          size="sm"
-          className="bg-[#93C01F] hover:bg-[#82ab1b] gap-1.5 h-8"
-          onClick={openAddServices}
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Service
-        </Button>
+        {canManageServices && (
+          <Button
+            size="sm"
+            className="bg-[#93C01F] hover:bg-[#82ab1b] gap-1.5 h-8"
+            onClick={openAddServices}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Service
+          </Button>
+        )}
       </div>
 
       {services.length > 0 ? (
@@ -1367,7 +1381,7 @@ export default function ListingDetailPage({ params }: PageProps) {
                   </div>
                 )}
 
-                {!alreadyReplied && !isReplying && (
+                {canReply && !alreadyReplied && !isReplying && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1474,24 +1488,28 @@ export default function ListingDetailPage({ params }: PageProps) {
             <Copy className="w-4 h-4" />
           )}
         </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={() => router.push(listingEdit(listing.type, listing.slug))}
-          title="Edit listing"
-        >
-          <PencilSimple className="w-4 h-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
-          onClick={() => setShowDeleteDialog(true)}
-          title="Delete listing"
-        >
-          <Trash className="w-4 h-4" />
-        </Button>
+        {canEdit && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => router.push(listingEdit(listing.type, listing.slug))}
+              title="Edit listing"
+            >
+              <PencilSimple className="w-4 h-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+              onClick={() => setShowDeleteDialog(true)}
+              title="Delete listing"
+            >
+              <Trash className="w-4 h-4" />
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1795,6 +1813,8 @@ export default function ListingDetailPage({ params }: PageProps) {
         {descriptionBlock}
         {titleBlock}
         {statsBlock}
+        <ListingActionsCard listingSlug={slug} />
+          {canEdit && <ListingCtaEditor listingSlug={slug} />}
         {listingDetailsBlock}
         {socialLinksBlock}
         {openingHoursBlock}
@@ -1818,6 +1838,8 @@ export default function ListingDetailPage({ params }: PageProps) {
         <div className="lg:col-span-2 space-y-5">
           {titleBlock}
           {statsBlock}
+          <ListingActionsCard listingSlug={slug} />
+          {canEdit && <ListingCtaEditor listingSlug={slug} />}
           {listingDetailsBlock}
           {socialLinksBlock}
           {openingHoursBlock}

@@ -195,6 +195,43 @@ export interface ListingManagementData extends EditableListingData {
   community_location_scope?: string | null;
   community_participation_method?: string | null;
   capabilities: ListingManagementCapabilities;
+  /** V2: the owning organization. Present only while organizations are enabled. */
+  organization?: { id: number; slug: string; name: string } | null;
+  /** V2 Phase 6.1: each free link's status against the outbound-link policy. */
+  link_checks?: ListingLinkCheck[];
+}
+
+/**
+ * V2 Phase 6.1: one outbound link and whether it is shown publicly.
+ * 6.2 adds an event's `tickets`, `registration` and `online` links, and where the link
+ * really leads (`resolution`, from the destination resolver).
+ */
+export interface ListingLinkCheck {
+  field: ListingLinkField;
+  /** Readable name from the backend, e.g. "Website" or "Featured button (book now)". */
+  label?: string;
+  value: string | null;
+  url: string | null;
+  host: string | null;
+  status: "none" | "ok" | "invalid" | "blocked" | "disabled_by_admin";
+  reason: string | null;
+  message: string | null;
+  resolution?: ListingLinkResolution | null;
+}
+
+/** `cta:<id>` is a featured button (Phase 6.4). */
+export type ListingLinkField = "website" | "whatsapp" | "tickets" | "registration" | "online" | `cta:${number}`;
+
+/** V2 Phase 6.2: the destination resolver's latest result for a link's current value. */
+export interface ListingLinkResolution {
+  outcome: "ok" | "blocked" | "unsafe" | "unreachable" | "too_many_redirects";
+  reason: string | null;
+  final_host: string | null;
+  final_url: string | null;
+  http_status: number | null;
+  /** Every host the link passed through, in order. */
+  hosts: string[];
+  checked_at: string | null;
 }
 
 export interface ListingService {
@@ -3351,4 +3388,267 @@ export async function revokeOrgVerification(orgSlug: string, reason: string, tok
   await verificationRequest<unknown>(
     `/api/admin/organizations/${encodeURIComponent(orgSlug)}/revoke-verification`, "POST", "Could not revoke verification", token, { reason },
   );
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.1: outbound-link moderation (admin). md files/V2-phase6-listing-actions-cta-spec.md §4.3
+// ----------------------------------------------------------------------------
+
+export interface BlockedLinkDomain {
+  id: number;
+  domain: string;
+  include_subdomains: boolean;
+  reason: string;
+  created_by?: { id: number; name: string } | null;
+  created_at: string | null;
+}
+
+export interface AdminListingLinksRow {
+  listing: {
+    id: number;
+    slug: string;
+    name: string;
+    type: string;
+    status: string;
+    organization: { id: number; name: string } | null;
+  };
+  links: ListingLinkCheck[];
+}
+
+export interface LaravelPage<T> {
+  data: T[];
+  meta?: { current_page: number; last_page: number; total: number; per_page: number };
+}
+
+async function linkAdminRequest<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { ...getAuthHeaders(token), Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    errors?: Record<string, string[]>;
+  };
+  if (!response.ok) {
+    const firstError = payload.errors ? Object.values(payload.errors)[0]?.[0] : undefined;
+    throw new ApiRequestError(firstError || payload.message || payload.error || "Request failed", response.status);
+  }
+  return payload as T;
+}
+
+export function getBlockedLinkDomains(token?: string, params: { q?: string; page?: number } = {}): Promise<LaravelPage<BlockedLinkDomain>> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.page) query.set("page", String(params.page));
+  return linkAdminRequest(`/api/admin/blocked-link-domains${query.size ? `?${query}` : ""}`, token);
+}
+
+export function blockLinkDomain(
+  input: { domain: string; reason: string; include_subdomains: boolean },
+  token?: string,
+): Promise<{ data: BlockedLinkDomain; affected_listings: number }> {
+  return linkAdminRequest("/api/admin/blocked-link-domains", token, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function unblockLinkDomain(id: number, token?: string): Promise<{ message: string }> {
+  return linkAdminRequest(`/api/admin/blocked-link-domains/${id}`, token, { method: "DELETE" });
+}
+
+export function getAdminListingLinks(
+  token?: string,
+  params: { q?: string; status?: string; page?: number } = {},
+): Promise<LaravelPage<AdminListingLinksRow>> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.status) query.set("status", params.status);
+  if (params.page) query.set("page", String(params.page));
+  return linkAdminRequest(`/api/admin/listing-links${query.size ? `?${query}` : ""}`, token);
+}
+
+export function disableListingLink(
+  listingSlug: string,
+  field: ListingLinkCheck["field"],
+  input: { reason: string; block_domain: boolean },
+  token?: string,
+): Promise<{ data: AdminListingLinksRow }> {
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/disable`, token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function restoreListingLink(listingSlug: string, field: ListingLinkCheck["field"], token?: string): Promise<{ data: AdminListingLinksRow }> {
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/restore`, token, { method: "POST" });
+}
+
+/** The URL segment for a link field: a featured button `cta:12` lives at `cta/12`. */
+function linkFieldPath(field: ListingLinkCheck["field"]): string {
+  return field.startsWith("cta:") ? `cta/${field.slice(4)}` : field;
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.3: contact-action counts (Call, WhatsApp, Website, Directions, ...).
+// The routes 404 while the backend has LISTING_INTERACTIONS_ENABLED off; the
+// fetchers return null then (and on 403), so the dashboard simply hides them.
+// ----------------------------------------------------------------------------
+
+export type ListingInteractionAction =
+  | "call"
+  | "whatsapp"
+  | "website"
+  | "directions"
+  | "email"
+  | "tickets"
+  | "register"
+  | "online"
+  | "cta";
+
+interface InteractionTotals {
+  /** YYYY-MM */
+  month: string;
+  from: string;
+  to: string;
+  total: number;
+  previous_total: number;
+  by_action: Partial<Record<ListingInteractionAction, number>>;
+}
+
+export interface ListingInteractionStats extends InteractionTotals {
+  /** Null when the listing's plan doesn't include insights. */
+  insights: {
+    daily: { date: string; total: number }[];
+    by_placement: Record<string, number>;
+    by_device: Record<string, number>;
+    /** Phase 6.4: taps per featured button; label_key is null for one deleted since. */
+    by_cta?: { cta_id: number; label_key: string | null; total: number }[];
+    views: number | null;
+    /** Percent; null while page views aren't deduplicated. */
+    click_through_rate: number | null;
+  } | null;
+  insights_available: boolean;
+  /** The plan that unlocks insights, when this one doesn't. */
+  required_plan: string | null;
+}
+
+export interface OrganizationInteractionSummary extends InteractionTotals {
+  top_listings: { id: number; slug: string | null; name: string | null; total: number }[];
+}
+
+async function interactionRequest<T>(path: string, token?: string): Promise<T | null> {
+  const response = await fetch(path, { headers: getAuthHeaders(token), cache: "no-store" });
+  if (response.status === 404 || response.status === 403) return null;
+  if (!response.ok) throw new Error("Couldn't load the contact-action counts.");
+  const json = (await response.json()) as { data: T };
+  return json.data;
+}
+
+export function getListingInteractionStats(slug: string, token?: string, month?: string): Promise<ListingInteractionStats | null> {
+  const query = month ? `?month=${encodeURIComponent(month)}` : "";
+  return interactionRequest(`/api/listing/${encodeURIComponent(slug)}/interactions/stats${query}`, token);
+}
+
+export function getOrganizationInteractionSummary(slug: string, token?: string): Promise<OrganizationInteractionSummary | null> {
+  return interactionRequest(`/api/organizations/${encodeURIComponent(slug)}/interactions`, token);
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.4/6.5: promoted CTAs ("featured buttons"). The routes 404 while the
+// backend has LISTING_CTAS_ENABLED off; getListingCtas returns null then (and on
+// 403, for members who can't edit the listing), so the editor simply hides.
+// ----------------------------------------------------------------------------
+
+export type ListingCtaType = "link" | "call" | "whatsapp" | "email" | "download_app";
+
+export interface ListingCtaRow {
+  id: number;
+  position: number;
+  type: ListingCtaType;
+  label_key: string;
+  destination: Record<string, string | null>;
+  utm_enabled: boolean;
+  /** live | paused_plan (above the plan's slots) | disabled_by_admin | hidden (fails the link checks) */
+  state: "live" | "paused_plan" | "disabled_by_admin" | "hidden";
+  message: string | null;
+  href: string | null;
+  updated_at: string | null;
+}
+
+export interface ListingCtaManagement {
+  items: ListingCtaRow[];
+  /** How many the plan shows. */
+  slots: number;
+  /** The most a listing can ever hold. */
+  max: number;
+  /** The plan that allows one more, when this one doesn't. */
+  required_plan: string | null;
+}
+
+export interface ListingCtaInput {
+  type: ListingCtaType;
+  label_key?: string;
+  url?: string;
+  phone?: string;
+  country_code?: string;
+  message?: string;
+  email?: string;
+  subject?: string;
+  app_store_url?: string;
+  play_store_url?: string;
+  utm_enabled?: boolean;
+}
+
+/** A refused CTA change: field errors (422) or a plan limit (403 `entitlement_required`). */
+export class ListingCtaError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public errors: Record<string, string[]> = {},
+    public requiredPlan: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+async function ctaRequest<T>(path: string, token: string | undefined, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, { ...init, headers: getAuthHeaders(token), cache: "no-store" });
+  if (response.status === 204) return undefined as T;
+  const data = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    errors?: Record<string, string[]>;
+    required_plan?: string | null;
+  };
+  if (!response.ok) {
+    throw new ListingCtaError(data.message || data.error || "Something went wrong. Please try again.", response.status, data.errors ?? {}, data.required_plan ?? null);
+  }
+  return data as T;
+}
+
+const ctaPath = (slug: string) => `/api/listing/${encodeURIComponent(slug)}/ctas`;
+
+export async function getListingCtas(slug: string, token?: string): Promise<ListingCtaManagement | null> {
+  try {
+    return (await ctaRequest<{ data: ListingCtaManagement }>(ctaPath(slug), token)).data;
+  } catch (error) {
+    if (error instanceof ListingCtaError && (error.status === 404 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+export async function createListingCta(slug: string, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(ctaPath(slug), token, { method: "POST", body: JSON.stringify(input) })).data;
+}
+
+export async function updateListingCta(slug: string, id: number, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(`${ctaPath(slug)}/${id}`, token, { method: "PATCH", body: JSON.stringify(input) })).data;
+}
+
+export function deleteListingCta(slug: string, id: number, token?: string): Promise<void> {
+  return ctaRequest<void>(`${ctaPath(slug)}/${id}`, token, { method: "DELETE" });
+}
+
+export async function reorderListingCtas(slug: string, ids: number[], token?: string): Promise<ListingCtaManagement> {
+  return (await ctaRequest<{ data: ListingCtaManagement }>(`${ctaPath(slug)}/reorder`, token, { method: "POST", body: JSON.stringify({ ids }) })).data;
 }
