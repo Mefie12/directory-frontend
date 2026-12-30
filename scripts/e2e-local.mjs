@@ -74,6 +74,13 @@ const backendEnv = {
   LISTING_INTERACTIONS_ENABLED: "true",
   // V2 Phase 6.4/6.5: featured buttons.
   LISTING_CTAS_ENABLED: "true",
+  // V2 Phase 7: closing an account. The confirmation code is read from the mail log.
+  ACCOUNT_DELETION_ENABLED: "true",
+  LOG_CHANNEL: "single",
+  LOG_LEVEL: "debug",
+  // Never post to the developer's real Slack channel.
+  SLACK_WEBHOOK_URL: "http://127.0.0.1:9/disabled-in-e2e",
+  LOG_SLACK_LEVEL: "emergency",
 };
 
 const frontendBase = {

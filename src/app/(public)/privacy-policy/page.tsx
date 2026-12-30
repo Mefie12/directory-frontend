@@ -103,6 +103,9 @@ export default function PrivacyPolicyPage() {
             <p>
               We retain data only as long as necessary for service delivery, legal obligations, dispute resolution, and enforcement of our terms.
             </p>
+            <p>
+              You can delete your account in Settings. It is hidden straight away and you have 30 days to change your mind by signing in. After that we permanently delete your personal details and remove listings that only you manage. Reviews you wrote stay, shown as &ldquo;Deleted user&rdquo;. We keep records we are legally required to keep, such as billing records, and anonymised security logs. Copies in our backups are removed as the backups expire.
+            </p>
           </section>
 
           <section>
