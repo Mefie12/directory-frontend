@@ -1,5 +1,27 @@
 // API utility functions for fetching data
 
+import type {
+  ClaimTargetChoice,
+  ClaimTargetPreview,
+  ActivityPage,
+  PendingReview,
+  SensitiveReviewPage,
+  AdminOrganizationDetail,
+  AdminOrganizationPage,
+  ArchiveBlockingListing,
+  CreateOrganizationInput,
+  InvitePreview,
+  OrganizationInvite,
+  OrgRole,
+  EligibleOrganization,
+  Organization,
+  OrganizationDetail,
+  OrganizationMember,
+  OrganizationListingsPage,
+  OrganizationMembership,
+  UpdateOrganizationInput,
+} from "@/types/organization";
+
 // ============================================================================
 // TYPE DEFINITIONS
 // ============================================================================
@@ -136,7 +158,29 @@ export interface ListingManagementCapabilities {
   can_reply_to_reviews: boolean;
 }
 
+/**
+ * What a member may see about a manually billed plan: tier, state, renewal date
+ * and who to contact. The backend never sends price, notes or invoice details here.
+ */
+export interface ListingBillingSummary {
+  mode: "manual";
+  plan: string;
+  status: "active" | "grace" | "ended" | string | null;
+  renews_on: string | null;
+  access_until: string | null;
+  contact_email: string | null;
+}
+
+/** What a listing may hold right now. Laravel decides; the form only reflects it. */
+export interface ListingMediaLimits {
+  max_total: number;
+  max_gallery: number;
+  max_gallery_videos: number;
+}
+
 export interface ListingManagementData extends EditableListingData {
+  billing?: ListingBillingSummary | null;
+  media_limits?: ListingMediaLimits;
   id: number;
   claim_status?: string | null;
   rating?: number;
@@ -151,6 +195,43 @@ export interface ListingManagementData extends EditableListingData {
   community_location_scope?: string | null;
   community_participation_method?: string | null;
   capabilities: ListingManagementCapabilities;
+  /** V2: the owning organization. Present only while organizations are enabled. */
+  organization?: { id: number; slug: string; name: string } | null;
+  /** V2 Phase 6.1: each free link's status against the outbound-link policy. */
+  link_checks?: ListingLinkCheck[];
+}
+
+/**
+ * V2 Phase 6.1: one outbound link and whether it is shown publicly.
+ * 6.2 adds an event's `tickets`, `registration` and `online` links, and where the link
+ * really leads (`resolution`, from the destination resolver).
+ */
+export interface ListingLinkCheck {
+  field: ListingLinkField;
+  /** Readable name from the backend, e.g. "Website" or "Featured button (book now)". */
+  label?: string;
+  value: string | null;
+  url: string | null;
+  host: string | null;
+  status: "none" | "ok" | "invalid" | "blocked" | "disabled_by_admin";
+  reason: string | null;
+  message: string | null;
+  resolution?: ListingLinkResolution | null;
+}
+
+/** `cta:<id>` is a featured button (Phase 6.4). */
+export type ListingLinkField = "website" | "whatsapp" | "tickets" | "registration" | "online" | `cta:${number}`;
+
+/** V2 Phase 6.2: the destination resolver's latest result for a link's current value. */
+export interface ListingLinkResolution {
+  outcome: "ok" | "blocked" | "unsafe" | "unreachable" | "too_many_redirects";
+  reason: string | null;
+  final_host: string | null;
+  final_url: string | null;
+  http_status: number | null;
+  /** Every host the link passed through, in order. */
+  hosts: string[];
+  checked_at: string | null;
 }
 
 export interface ListingService {
@@ -1127,6 +1208,8 @@ export interface ClaimEligibility {
   } | null;
   evidence_constraints: ClaimEvidenceConstraints;
   prior_claims: ClaimCaseSummary[];
+  /** V2: organizations the claimant may claim into. Present only when organizations are enabled. */
+  eligible_organizations?: EligibleOrganization[];
 }
 
 export interface ClaimEvidenceConstraints {
@@ -1226,6 +1309,10 @@ export interface ClaimCaseAdmin {
   };
   claimant: { id: number; name: string; email: string; role: string };
   current_owner: { id: number; name: string } | null;
+  /** V2: where approving would put the listing (preview only). Present only when organizations are enabled. */
+  target_organization?: ClaimTargetPreview | null;
+  /** V2: the listing's organization today. Present only when organizations are enabled. */
+  current_organization?: { id: number; slug: string; name: string } | null;
   case_type: ClaimCaseType;
   method: ClaimMethod;
   status: ClaimStatus;
@@ -1259,10 +1346,16 @@ export async function getClaimEligibility(listingSlug: string, token?: string): 
   return response.json();
 }
 
-export async function initiateEmailClaim(listingSlug: string, token?: string): Promise<{ message: string; claim_id: number; email_preview: string }> {
+export async function initiateEmailClaim(
+  listingSlug: string,
+  token?: string,
+  target?: ClaimTargetChoice,
+): Promise<{ message: string; claim_id: number; email_preview: string }> {
+  const targetFields = claimTargetFields(target);
   const response = await fetch(`/api/listing/${listingSlug}/claims/email`, {
     method: 'POST',
     headers: getAuthHeaders(token),
+    ...(Object.keys(targetFields).length > 0 ? { body: JSON.stringify(targetFields) } : {}),
   });
 
   const data = await response.json().catch(() => ({}));
@@ -1306,12 +1399,13 @@ export async function submitDocumentClaim(
   listingSlug: string,
   files: File[],
   token?: string,
-  extras?: { role?: string; notes?: string },
+  extras?: { role?: string; notes?: string; target?: ClaimTargetChoice },
 ): Promise<{ message: string; claim_id: number; status: ClaimStatus; case_type: ClaimCaseType }> {
   const formData = new FormData();
   files.forEach((file) => formData.append('documents[]', file));
   if (extras?.role) formData.append('role', extras.role);
   if (extras?.notes) formData.append('notes', extras.notes);
+  Object.entries(claimTargetFields(extras?.target)).forEach(([key, value]) => formData.append(key, String(value)));
 
   const response = await fetch(`/api/listing/${listingSlug}/claims/document`, {
     method: 'POST',
@@ -2508,4 +2602,1053 @@ export async function resolveAdminDuplicateAssessment(
       "Could not resolve duplicate assessment",
     );
   }
+}
+
+
+// ============================================================================
+// ORGANIZATIONS (V2 Phase 1 — md files/V2-phase1-release-1.4-api-contract.md)
+// All routes 404 while the backend has ORGANIZATIONS_ENABLED off; the UI only
+// calls them when user.features.organizations is true.
+// ============================================================================
+
+/**
+ * Error carrying Laravel's status and field errors, so forms can show
+ * validation messages next to the right input.
+ */
+export class OrganizationApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly fieldErrors: Record<string, string[]> = {},
+    /** Stable backend code for team rules (e.g. invite_expired, member_limit). */
+    public readonly reason?: string,
+  ) {
+    super(message);
+    this.name = 'OrganizationApiError';
+  }
+}
+
+async function organizationRequest<T>(path: string, token: string | undefined, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: getAuthHeaders(token),
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const payload = data as { message?: string; error?: string; errors?: Record<string, string[]>; reason?: string };
+    throw new OrganizationApiError(
+      payload.message || payload.error || 'Something went wrong. Please try again.',
+      response.status,
+      payload.errors ?? {},
+      payload.reason,
+    );
+  }
+
+  return data as T;
+}
+
+/** Claim-target choice → the request fields Laravel expects. */
+function claimTargetFields(target?: ClaimTargetChoice): Record<string, string | number> {
+  if (!target || target.mode === 'default') return {};
+  if (target.mode === 'existing') return { organization_id: target.organizationId };
+
+  return {
+    proposed_organization_name: target.name.trim(),
+    proposed_organization_country: target.country.trim(),
+  };
+}
+
+export async function getMyOrganizations(token?: string): Promise<OrganizationMembership[]> {
+  const data = await organizationRequest<{ data: OrganizationMembership[] }>('/api/organizations', token);
+  return data.data;
+}
+
+export async function createOrganization(input: CreateOrganizationInput, token?: string): Promise<Organization> {
+  const data = await organizationRequest<{ data: Organization }>('/api/organizations', token, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data.data;
+}
+
+export async function getOrganization(slug: string, token?: string): Promise<OrganizationDetail> {
+  return organizationRequest<OrganizationDetail>(`/api/organizations/${encodeURIComponent(slug)}`, token);
+}
+
+export async function updateOrganization(slug: string, input: UpdateOrganizationInput, token?: string): Promise<Organization> {
+  const data = await organizationRequest<{ data: Organization }>(`/api/organizations/${encodeURIComponent(slug)}`, token, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.data;
+}
+
+/** Same item shape and paging as GET /listing/my_listings (Laravel paginator). */
+export async function getOrganizationListings(slug: string, token?: string, params: SearchParams = {}): Promise<OrganizationListingsPage> {
+  const queryString = buildQueryString(params);
+  return organizationRequest<OrganizationListingsPage>(
+    `/api/organizations/${encodeURIComponent(slug)}/listings${queryString ? `?${queryString}` : ''}`,
+    token,
+  );
+}
+
+export async function getOrganizationMembers(slug: string, token?: string): Promise<OrganizationMember[]> {
+  const data = await organizationRequest<{ data: OrganizationMember[] }>(`/api/organizations/${encodeURIComponent(slug)}/members`, token);
+  return data.data;
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 2: teams (invites, member management, activity). Routes 404 while
+// the backend has ORGANIZATIONS_TEAMS_ENABLED off; the UI only calls them when
+// user.features.teams is true.
+// ----------------------------------------------------------------------------
+
+const orgPath = (slug: string) => `/api/organizations/${encodeURIComponent(slug)}`;
+
+export async function getOrganizationInvites(slug: string, token?: string): Promise<OrganizationInvite[]> {
+  const data = await organizationRequest<{ data: OrganizationInvite[] }>(`${orgPath(slug)}/invites`, token);
+  return data.data;
+}
+
+export async function sendOrganizationInvite(slug: string, input: { email: string; role: OrgRole }, token?: string): Promise<OrganizationInvite> {
+  const data = await organizationRequest<{ data: OrganizationInvite }>(`${orgPath(slug)}/invites`, token, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data.data;
+}
+
+export async function resendOrganizationInvite(slug: string, inviteId: number, token?: string): Promise<OrganizationInvite> {
+  const data = await organizationRequest<{ data: OrganizationInvite }>(`${orgPath(slug)}/invites/${inviteId}/resend`, token, { method: 'POST' });
+  return data.data;
+}
+
+export async function revokeOrganizationInvite(slug: string, inviteId: number, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/invites/${inviteId}`, token, { method: 'DELETE' });
+}
+
+export async function changeMemberRole(slug: string, userId: number, role: OrgRole, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/members/${userId}`, token, { method: 'PATCH', body: JSON.stringify({ role }) });
+}
+
+export async function removeOrganizationMember(slug: string, userId: number, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/members/${userId}`, token, { method: 'DELETE' });
+}
+
+export async function leaveOrganization(slug: string, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/leave`, token, { method: 'POST' });
+}
+
+export async function transferOrganizationOwnership(slug: string, input: { user_id: number; password: string }, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/transfer-ownership`, token, { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function getOrganizationActivity(slug: string, page = 1, token?: string): Promise<ActivityPage> {
+  return organizationRequest<ActivityPage>(`${orgPath(slug)}/activity?page=${page}`, token);
+}
+
+export async function getInvitePreview(inviteToken: string): Promise<InvitePreview> {
+  const data = await organizationRequest<{ data: InvitePreview }>(`/api/invites/${encodeURIComponent(inviteToken)}`, undefined);
+  return data.data;
+}
+
+export async function acceptInvite(inviteToken: string, token?: string): Promise<{ organization: { slug: string; name: string }; role: OrgRole }> {
+  const data = await organizationRequest<{ data: { organization: { slug: string; name: string }; role: OrgRole } }>(
+    `/api/invites/${encodeURIComponent(inviteToken)}/accept`,
+    token,
+    { method: 'POST' },
+  );
+  return data.data;
+}
+
+export async function declineInvite(inviteToken: string): Promise<void> {
+  await organizationRequest<unknown>(`/api/invites/${encodeURIComponent(inviteToken)}/decline`, undefined, { method: 'POST' });
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 2.4: lifecycle (archive / restore by owners; suspend / restore by admins).
+// Routes 404 while the backend has ORGANIZATIONS_LIFECYCLE_ENABLED off.
+// ----------------------------------------------------------------------------
+
+/** Thrown with the blocking listings when archiving is refused (reason archive_blocked). */
+export class ArchiveBlockedError extends OrganizationApiError {
+  constructor(message: string, public readonly listings: ArchiveBlockingListing[]) {
+    super(message, 409, {}, 'archive_blocked');
+    this.name = 'ArchiveBlockedError';
+  }
+}
+
+export async function archiveOrganization(slug: string, input: { password: string; reason?: string }, token?: string): Promise<void> {
+  const response = await fetch(`${orgPath(slug)}/archive`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: JSON.stringify(input),
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return;
+
+  const payload = data as { message?: string; errors?: Record<string, string[]>; reason?: string; listings?: ArchiveBlockingListing[] };
+  if (payload.reason === 'archive_blocked') {
+    throw new ArchiveBlockedError(payload.message ?? 'This organization still has published listings.', payload.listings ?? []);
+  }
+  throw new OrganizationApiError(payload.message ?? 'Something went wrong. Please try again.', response.status, payload.errors ?? {}, payload.reason);
+}
+
+export async function restoreOrganization(slug: string, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`${orgPath(slug)}/restore`, token, { method: 'POST' });
+}
+
+export async function getAdminOrganizations(params: { search?: string; status?: string; page?: number }, token?: string): Promise<AdminOrganizationPage> {
+  const query = new URLSearchParams();
+  if (params.search) query.set('search', params.search);
+  if (params.status) query.set('status', params.status);
+  if (params.page) query.set('page', String(params.page));
+  return organizationRequest<AdminOrganizationPage>(`/api/admin/organizations${query.size ? `?${query}` : ''}`, token);
+}
+
+export async function getAdminOrganization(slug: string, token?: string): Promise<AdminOrganizationDetail> {
+  return organizationRequest<AdminOrganizationDetail>(`/api/admin/organizations/${encodeURIComponent(slug)}`, token);
+}
+
+export async function suspendOrganization(slug: string, reason: string, token?: string): Promise<{ listings_suspended: number }> {
+  return organizationRequest<{ listings_suspended: number }>(`/api/admin/organizations/${encodeURIComponent(slug)}/suspend`, token, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function unsuspendOrganization(slug: string, reason: string | undefined, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`/api/admin/organizations/${encodeURIComponent(slug)}/restore`, token, {
+    method: 'POST',
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+export async function restoreOrganizationListings(slug: string, token?: string): Promise<{ listings_restored: number }> {
+  return organizationRequest<{ listings_restored: number }>(`/api/admin/organizations/${encodeURIComponent(slug)}/restore-listings`, token, { method: 'POST' });
+}
+
+export async function getAdminOrganizationActivity(slug: string, page = 1, token?: string): Promise<ActivityPage> {
+  return organizationRequest<ActivityPage>(`/api/admin/organizations/${encodeURIComponent(slug)}/activity?page=${page}`, token);
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 2.6: sensitive-field review. Routes 404 while SENSITIVE_EDIT_REVIEW is off.
+// ----------------------------------------------------------------------------
+
+export async function getPendingReview(listingSlug: string, token?: string): Promise<PendingReview | null> {
+  const data = await organizationRequest<{ data: PendingReview | null }>(`/api/listing/${encodeURIComponent(listingSlug)}/pending_review`, token);
+  return data.data;
+}
+
+export async function withdrawPendingReview(listingSlug: string, token?: string): Promise<void> {
+  await organizationRequest<unknown>(`/api/listing/${encodeURIComponent(listingSlug)}/pending_review/withdraw`, token, { method: 'POST' });
+}
+
+export async function getSensitiveReviews(status: string, page = 1, token?: string): Promise<SensitiveReviewPage> {
+  return organizationRequest<SensitiveReviewPage>(`/api/admin/sensitive_revisions?status=${encodeURIComponent(status)}&page=${page}`, token);
+}
+
+export async function decideSensitiveReview(
+  revisionId: number,
+  input: { decision: 'approve' | 'reject' | 'changes_requested'; reason?: string; expected_revision_version: number },
+  token?: string,
+): Promise<void> {
+  await organizationRequest<unknown>(`/api/admin/sensitive_revisions/${revisionId}/decision`, token, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+// ============================================================================
+// MANUALLY BILLED PLANS (admin; needs the `manage_billing` permission)
+// ============================================================================
+// Offline-invoiced Pro/Advance plans recorded by billing holders. Laravel is the
+// only authority: every rule here is repeated and enforced on the server.
+
+export type ManualPlanTier = "pro" | "advance";
+export type ManualPlanState = "scheduled" | "active" | "grace" | "expired" | "revoked";
+export type ManualPlanCadence = "monthly" | "quarterly" | "annual" | "one_off" | "custom";
+export type ManualPlanOverrides = Record<string, number | boolean | null>;
+
+export interface ManualPlan {
+  id: number;
+  listing: { id?: number; name: string; slug?: string; status?: string };
+  customer: { id: number; name: string; email: string } | null;
+  /** The organization that was invoiced (snapshot taken when the plan was granted). */
+  organization?: { id: number; name: string; slug: string } | null;
+  contracted_plan: ManualPlanTier;
+  effective_plan: string | null;
+  inactive_reason: string | null;
+  state: ManualPlanState;
+  starts_at: string;
+  ends_at: string;
+  ends_at_label: string;
+  grace_days: number;
+  grace_ends_at: string;
+  grace_ends_at_label: string;
+  price_amount: string | null;
+  currency: string | null;
+  billing_cadence: ManualPlanCadence | null;
+  invoice_reference: string | null;
+  contract_url: string | null;
+  notes: string | null;
+  entitlement_overrides: ManualPlanOverrides | null;
+  renews_plan_id: number | null;
+  needs_review: boolean;
+  needs_review_reason: string | null;
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  version: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ManualPlanEvent {
+  id: number;
+  action: string;
+  source: string;
+  from_plan: string | null;
+  to_plan: string | null;
+  reason: string | null;
+  changes: Record<string, unknown> | null;
+  manual_plan_id: number | null;
+  actor: { id: number; name: string } | null;
+  occurred_at: string;
+}
+
+export interface ManualPlanSummary {
+  in_force_count: number;
+  unannualised_count: number;
+  annualised_by_currency: Record<string, string>;
+}
+
+export interface ManualPlanListResponse extends PaginatedOperationsResponse<ManualPlan> {
+  summary: ManualPlanSummary;
+}
+
+export interface ListingManualPlanDetail {
+  listing: {
+    id: number;
+    name: string;
+    slug: string;
+    status: string;
+    plan: string;
+    effective_plan: string;
+  };
+  /** Whether a plan can be assigned now and, if not, the reason in plain words. */
+  eligibility: {
+    can_assign: boolean;
+    code: string | null;
+    message: string | null;
+  };
+  current: ManualPlan | null;
+  history: ManualPlan[];
+  events: ManualPlanEvent[];
+}
+
+export interface ManualPlanQuery {
+  status?: ManualPlanState | "";
+  plan?: ManualPlanTier | "";
+  currency?: string;
+  q?: string;
+  needsReview?: boolean;
+  expiringWithin?: number;
+  page?: number;
+  perPage?: number;
+}
+
+export interface ManualPlanCommercialInput {
+  price_amount?: string | null;
+  currency?: string | null;
+  billing_cadence?: ManualPlanCadence | null;
+  invoice_reference?: string | null;
+  contract_url?: string | null;
+  notes?: string | null;
+  entitlement_overrides?: ManualPlanOverrides | null;
+}
+
+export type GrantManualPlanInput = ManualPlanCommercialInput & {
+  plan: ManualPlanTier;
+  starts_at?: string | null;
+  ends_at: string;
+  grace_days?: number | null;
+  reason: string;
+  password: string;
+};
+
+export type ExtendManualPlanInput = ManualPlanCommercialInput & {
+  version: number;
+  ends_at: string;
+  grace_days?: number | null;
+  reason: string;
+  password: string;
+};
+
+export type ReplaceManualPlanInput = ManualPlanCommercialInput & {
+  version: number;
+  plan: ManualPlanTier;
+  ends_at: string;
+  grace_days?: number | null;
+  reason: string;
+  password: string;
+};
+
+export type EditManualPlanInput = ManualPlanCommercialInput & {
+  version: number;
+  reason: string;
+  password?: string;
+};
+
+export interface RevokeManualPlanInput {
+  version: number;
+  reason: string;
+  password: string;
+}
+
+export interface ReviewManualPlanInput {
+  version: number;
+  decision: "keep" | "revoke";
+  reason: string;
+  password?: string;
+}
+
+/** An ApiRequestError that also carries Laravel's per-field validation messages. */
+export class ManualPlanApiError extends ApiRequestError {
+  constructor(
+    message: string,
+    status: number,
+    readonly fieldErrors: Record<string, string[]>,
+  ) {
+    super(message, status);
+    this.name = "ManualPlanApiError";
+  }
+}
+
+async function manualPlanError(response: Response, fallback: string): Promise<ManualPlanApiError> {
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    message?: string;
+    errors?: Record<string, string[]>;
+  };
+  return new ManualPlanApiError(
+    payload.error || payload.message || fallback,
+    response.status,
+    payload.errors ?? {},
+  );
+}
+
+async function manualPlanRequest<T>(
+  url: string,
+  method: "GET" | "POST" | "PATCH",
+  fallback: string,
+  token?: string,
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: agentAuthHeaders(token),
+    cache: "no-store",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    throw await manualPlanError(response, fallback);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function getManualPlans(
+  token?: string,
+  query: ManualPlanQuery = {},
+): Promise<ManualPlanListResponse> {
+  const params = new URLSearchParams({
+    page: String(query.page ?? 1),
+    per_page: String(query.perPage ?? 25),
+  });
+  if (query.status) params.set("status", query.status);
+  if (query.plan) params.set("plan", query.plan);
+  if (query.currency?.trim()) params.set("currency", query.currency.trim());
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.needsReview) params.set("needs_review", "1");
+  if (query.expiringWithin) params.set("expiring_within", String(query.expiringWithin));
+  return manualPlanRequest<ManualPlanListResponse>(
+    `/api/admin/manual-plans?${params}`,
+    "GET",
+    "Could not load manual plans",
+    token,
+  );
+}
+
+export async function getListingManualPlan(
+  slug: string,
+  token?: string,
+): Promise<ListingManualPlanDetail> {
+  const payload = await manualPlanRequest<{ data: ListingManualPlanDetail }>(
+    `/api/admin/listings/${encodeURIComponent(slug)}/manual-plan`,
+    "GET",
+    "Could not load this listing's plan",
+    token,
+  );
+  return payload.data;
+}
+
+export async function grantManualPlan(
+  slug: string,
+  input: GrantManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/listings/${encodeURIComponent(slug)}/manual-plan`,
+    "POST",
+    "Could not assign the plan",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+export async function editManualPlan(
+  id: number,
+  input: EditManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/manual-plans/${id}`,
+    "PATCH",
+    "Could not save the changes",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+export async function extendManualPlan(
+  id: number,
+  input: ExtendManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/manual-plans/${id}/extend`,
+    "POST",
+    "Could not renew the plan",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+export async function replaceManualPlan(
+  id: number,
+  input: ReplaceManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/manual-plans/${id}/replace`,
+    "POST",
+    "Could not change the plan",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+export async function revokeManualPlan(
+  id: number,
+  input: RevokeManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/manual-plans/${id}/revoke`,
+    "POST",
+    "Could not end the plan",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+export async function reviewManualPlan(
+  id: number,
+  input: ReviewManualPlanInput,
+  token?: string,
+): Promise<ManualPlan> {
+  const payload = await manualPlanRequest<{ data: ManualPlan }>(
+    `/api/admin/manual-plans/${id}/review`,
+    "POST",
+    "Could not record the review",
+    token,
+    input,
+  );
+  return payload.data;
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 3a.3: organization billing view (billing holders). Route 404s while
+// ORGANIZATIONS_BILLING_ENABLED is off.
+// ----------------------------------------------------------------------------
+
+/** A plan invoiced to an organization, as its billing holders see it (no staff data). */
+export interface OrganizationPlan {
+  id: number;
+  listing: { id?: number; name: string; slug?: string };
+  plan: string;
+  effective_plan: string | null;
+  state: "scheduled" | "active" | "grace" | "expired" | "revoked" | string;
+  starts_at: string;
+  ends_at: string;
+  ends_at_label: string;
+  access_until: string;
+  price_amount: string | null;
+  currency: string | null;
+  billing_cadence: string | null;
+  invoice_reference: string | null;
+}
+
+export async function getOrganizationBilling(slug: string, token?: string): Promise<{ data: OrganizationPlan[]; meta_extra?: { contact_email: string | null } }> {
+  return organizationRequest<{ data: OrganizationPlan[]; meta_extra?: { contact_email: string | null } }>(
+    `/api/organizations/${encodeURIComponent(slug)}/billing`,
+    token,
+  );
+}
+
+// ============================================================================
+// ADMIN TEAM (V2 Phase 3b.6; super admin changes need `platform.admins.manage`)
+// ============================================================================
+
+export interface PlatformTeamMember {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "listing_agent";
+  platform_role: "super_admin" | "admin" | "listing_agent";
+  is_super_admin: boolean;
+  is_suspended: boolean;
+}
+
+export interface PlatformTeam {
+  members: PlatformTeamMember[];
+  active_super_admins: number;
+  /** True while fewer than two active super admins exist (a warning, never a block). */
+  below_floor: boolean;
+}
+
+async function platformTeamRequest<T>(
+  url: string,
+  method: "GET" | "POST" | "DELETE",
+  fallback: string,
+  token?: string,
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: agentAuthHeaders(token),
+    cache: "no-store",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as {
+      message?: string;
+      error?: string;
+      errors?: Record<string, string[]>;
+    };
+    const first = data.errors ? Object.values(data.errors)[0]?.[0] : undefined;
+    throw new ApiRequestError(first || data.message || data.error || fallback, response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function getPlatformTeam(token?: string): Promise<PlatformTeam> {
+  const result = await platformTeamRequest<{ data: PlatformTeam }>(
+    "/api/admin/team",
+    "GET",
+    "Could not load the admin team",
+    token,
+  );
+  return result.data;
+}
+
+/** Grant or revoke super admin. Needs the acting user's own password and a reason. */
+export async function setSuperAdmin(
+  userId: number,
+  grant: boolean,
+  input: { reason: string; password: string },
+  token?: string,
+): Promise<void> {
+  await platformTeamRequest<unknown>(
+    `/api/admin/team/${userId}/superadmin`,
+    grant ? "POST" : "DELETE",
+    grant ? "Could not grant super admin" : "Could not remove super admin",
+    token,
+    input,
+  );
+}
+
+// ── Organization verification (V2 Phase 4.2) ────────────────────────────────
+
+export type OrgVerificationStatus = "unverified" | "pending" | "verified" | "rejected" | "revoked";
+
+export interface OrgVerificationEvidenceItem {
+  id: number;
+  filename: string;
+  mime_type: string | null;
+  file_size: number | null;
+}
+
+export interface OrgVerificationRequest {
+  id: number;
+  status: "pending" | "approved" | "rejected" | "withdrawn";
+  note: string | null;
+  decision_reason: string | null;
+  decided_at: string | null;
+  created_at: string;
+  organization?: { id: number; slug: string; name: string; country: string | null; verification_status: OrgVerificationStatus };
+  requested_by?: { id: number; name: string; email: string } | null;
+  evidence?: OrgVerificationEvidenceItem[];
+}
+
+export interface OrgVerificationOverview {
+  verification_status: OrgVerificationStatus;
+  latest_request: OrgVerificationRequest | null;
+  history: { from_status: string; to_status: string; reason: string | null; created_at: string }[];
+}
+
+async function verificationRequest<T>(
+  url: string,
+  method: "GET" | "POST" | "DELETE",
+  fallback: string,
+  token?: string,
+  body?: unknown,
+): Promise<T> {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: "application/json",
+      ...(isForm || body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    cache: "no-store",
+    ...(body === undefined ? {} : { body: isForm ? (body as FormData) : JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { message?: string; error?: string; errors?: Record<string, string[]> };
+    const first = data.errors ? Object.values(data.errors)[0]?.[0] : undefined;
+    throw new ApiRequestError(first || data.message || data.error || fallback, response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function getOrgVerification(slug: string, token?: string): Promise<OrgVerificationOverview> {
+  const result = await verificationRequest<{ data: OrgVerificationOverview }>(
+    `/api/organizations/${encodeURIComponent(slug)}/verification`, "GET", "Could not load verification", token,
+  );
+  return result.data;
+}
+
+export async function requestOrgVerification(slug: string, input: { note?: string; documents: File[] }, token?: string): Promise<OrgVerificationRequest> {
+  const form = new FormData();
+  if (input.note?.trim()) form.append("note", input.note.trim());
+  input.documents.forEach((file) => form.append("documents[]", file));
+  const result = await verificationRequest<{ data: OrgVerificationRequest }>(
+    `/api/organizations/${encodeURIComponent(slug)}/verification`, "POST", "Could not submit the request", token, form,
+  );
+  return result.data;
+}
+
+export async function withdrawOrgVerification(slug: string, token?: string): Promise<void> {
+  await verificationRequest<unknown>(
+    `/api/organizations/${encodeURIComponent(slug)}/verification`, "DELETE", "Could not withdraw the request", token,
+  );
+}
+
+export async function listVerificationRequests(status: string, token?: string): Promise<OrgVerificationRequest[]> {
+  const result = await verificationRequest<{ data: OrgVerificationRequest[] }>(
+    `/api/admin/organization-verifications?status=${encodeURIComponent(status)}`, "GET", "Could not load requests", token,
+  );
+  return result.data;
+}
+
+export async function getVerificationEvidenceUrl(requestId: number, evidenceId: number, token?: string): Promise<string> {
+  const result = await verificationRequest<{ url: string }>(
+    `/api/admin/organization-verifications/${requestId}/evidence/${evidenceId}/url`, "GET", "Could not open the document", token,
+  );
+  return result.url;
+}
+
+export async function decideVerification(requestId: number, decision: "approve" | "reject", reason: string | undefined, token?: string): Promise<void> {
+  await verificationRequest<unknown>(
+    `/api/admin/organization-verifications/${requestId}/${decision}`, "POST", "Could not save the decision", token, { reason },
+  );
+}
+
+export async function revokeOrgVerification(orgSlug: string, reason: string, token?: string): Promise<void> {
+  await verificationRequest<unknown>(
+    `/api/admin/organizations/${encodeURIComponent(orgSlug)}/revoke-verification`, "POST", "Could not revoke verification", token, { reason },
+  );
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.1: outbound-link moderation (admin). md files/V2-phase6-listing-actions-cta-spec.md §4.3
+// ----------------------------------------------------------------------------
+
+export interface BlockedLinkDomain {
+  id: number;
+  domain: string;
+  include_subdomains: boolean;
+  reason: string;
+  created_by?: { id: number; name: string } | null;
+  created_at: string | null;
+}
+
+export interface AdminListingLinksRow {
+  listing: {
+    id: number;
+    slug: string;
+    name: string;
+    type: string;
+    status: string;
+    organization: { id: number; name: string } | null;
+  };
+  links: ListingLinkCheck[];
+}
+
+export interface LaravelPage<T> {
+  data: T[];
+  meta?: { current_page: number; last_page: number; total: number; per_page: number };
+}
+
+async function linkAdminRequest<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { ...getAuthHeaders(token), Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    errors?: Record<string, string[]>;
+  };
+  if (!response.ok) {
+    const firstError = payload.errors ? Object.values(payload.errors)[0]?.[0] : undefined;
+    throw new ApiRequestError(firstError || payload.message || payload.error || "Request failed", response.status);
+  }
+  return payload as T;
+}
+
+export function getBlockedLinkDomains(token?: string, params: { q?: string; page?: number } = {}): Promise<LaravelPage<BlockedLinkDomain>> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.page) query.set("page", String(params.page));
+  return linkAdminRequest(`/api/admin/blocked-link-domains${query.size ? `?${query}` : ""}`, token);
+}
+
+export function blockLinkDomain(
+  input: { domain: string; reason: string; include_subdomains: boolean },
+  token?: string,
+): Promise<{ data: BlockedLinkDomain; affected_listings: number }> {
+  return linkAdminRequest("/api/admin/blocked-link-domains", token, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function unblockLinkDomain(id: number, token?: string): Promise<{ message: string }> {
+  return linkAdminRequest(`/api/admin/blocked-link-domains/${id}`, token, { method: "DELETE" });
+}
+
+export function getAdminListingLinks(
+  token?: string,
+  params: { q?: string; status?: string; page?: number } = {},
+): Promise<LaravelPage<AdminListingLinksRow>> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.status) query.set("status", params.status);
+  if (params.page) query.set("page", String(params.page));
+  return linkAdminRequest(`/api/admin/listing-links${query.size ? `?${query}` : ""}`, token);
+}
+
+export function disableListingLink(
+  listingSlug: string,
+  field: ListingLinkCheck["field"],
+  input: { reason: string; block_domain: boolean },
+  token?: string,
+): Promise<{ data: AdminListingLinksRow }> {
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/disable`, token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function restoreListingLink(listingSlug: string, field: ListingLinkCheck["field"], token?: string): Promise<{ data: AdminListingLinksRow }> {
+  return linkAdminRequest(`/api/admin/listing-links/${encodeURIComponent(listingSlug)}/${linkFieldPath(field)}/restore`, token, { method: "POST" });
+}
+
+/** The URL segment for a link field: a featured button `cta:12` lives at `cta/12`. */
+function linkFieldPath(field: ListingLinkCheck["field"]): string {
+  return field.startsWith("cta:") ? `cta/${field.slice(4)}` : field;
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.3: contact-action counts (Call, WhatsApp, Website, Directions, ...).
+// The routes 404 while the backend has LISTING_INTERACTIONS_ENABLED off; the
+// fetchers return null then (and on 403), so the dashboard simply hides them.
+// ----------------------------------------------------------------------------
+
+export type ListingInteractionAction =
+  | "call"
+  | "whatsapp"
+  | "website"
+  | "directions"
+  | "email"
+  | "tickets"
+  | "register"
+  | "online"
+  | "cta";
+
+interface InteractionTotals {
+  /** YYYY-MM */
+  month: string;
+  from: string;
+  to: string;
+  total: number;
+  previous_total: number;
+  by_action: Partial<Record<ListingInteractionAction, number>>;
+}
+
+export interface ListingInteractionStats extends InteractionTotals {
+  /** Null when the listing's plan doesn't include insights. */
+  insights: {
+    daily: { date: string; total: number }[];
+    by_placement: Record<string, number>;
+    by_device: Record<string, number>;
+    /** Phase 6.4: taps per featured button; label_key is null for one deleted since. */
+    by_cta?: { cta_id: number; label_key: string | null; total: number }[];
+    views: number | null;
+    /** Percent; null while page views aren't deduplicated. */
+    click_through_rate: number | null;
+  } | null;
+  insights_available: boolean;
+  /** The plan that unlocks insights, when this one doesn't. */
+  required_plan: string | null;
+}
+
+export interface OrganizationInteractionSummary extends InteractionTotals {
+  top_listings: { id: number; slug: string | null; name: string | null; total: number }[];
+}
+
+async function interactionRequest<T>(path: string, token?: string): Promise<T | null> {
+  const response = await fetch(path, { headers: getAuthHeaders(token), cache: "no-store" });
+  if (response.status === 404 || response.status === 403) return null;
+  if (!response.ok) throw new Error("Couldn't load the contact-action counts.");
+  const json = (await response.json()) as { data: T };
+  return json.data;
+}
+
+export function getListingInteractionStats(slug: string, token?: string, month?: string): Promise<ListingInteractionStats | null> {
+  const query = month ? `?month=${encodeURIComponent(month)}` : "";
+  return interactionRequest(`/api/listing/${encodeURIComponent(slug)}/interactions/stats${query}`, token);
+}
+
+export function getOrganizationInteractionSummary(slug: string, token?: string): Promise<OrganizationInteractionSummary | null> {
+  return interactionRequest(`/api/organizations/${encodeURIComponent(slug)}/interactions`, token);
+}
+
+// ----------------------------------------------------------------------------
+// V2 Phase 6.4/6.5: promoted CTAs ("featured buttons"). The routes 404 while the
+// backend has LISTING_CTAS_ENABLED off; getListingCtas returns null then (and on
+// 403, for members who can't edit the listing), so the editor simply hides.
+// ----------------------------------------------------------------------------
+
+export type ListingCtaType = "link" | "call" | "whatsapp" | "email" | "download_app";
+
+export interface ListingCtaRow {
+  id: number;
+  position: number;
+  type: ListingCtaType;
+  label_key: string;
+  destination: Record<string, string | null>;
+  utm_enabled: boolean;
+  /** live | paused_plan (above the plan's slots) | disabled_by_admin | hidden (fails the link checks) */
+  state: "live" | "paused_plan" | "disabled_by_admin" | "hidden";
+  message: string | null;
+  href: string | null;
+  updated_at: string | null;
+}
+
+export interface ListingCtaManagement {
+  items: ListingCtaRow[];
+  /** How many the plan shows. */
+  slots: number;
+  /** The most a listing can ever hold. */
+  max: number;
+  /** The plan that allows one more, when this one doesn't. */
+  required_plan: string | null;
+}
+
+export interface ListingCtaInput {
+  type: ListingCtaType;
+  label_key?: string;
+  url?: string;
+  phone?: string;
+  country_code?: string;
+  message?: string;
+  email?: string;
+  subject?: string;
+  app_store_url?: string;
+  play_store_url?: string;
+  utm_enabled?: boolean;
+}
+
+/** A refused CTA change: field errors (422) or a plan limit (403 `entitlement_required`). */
+export class ListingCtaError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public errors: Record<string, string[]> = {},
+    public requiredPlan: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+async function ctaRequest<T>(path: string, token: string | undefined, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, { ...init, headers: getAuthHeaders(token), cache: "no-store" });
+  if (response.status === 204) return undefined as T;
+  const data = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    errors?: Record<string, string[]>;
+    required_plan?: string | null;
+  };
+  if (!response.ok) {
+    throw new ListingCtaError(data.message || data.error || "Something went wrong. Please try again.", response.status, data.errors ?? {}, data.required_plan ?? null);
+  }
+  return data as T;
+}
+
+const ctaPath = (slug: string) => `/api/listing/${encodeURIComponent(slug)}/ctas`;
+
+export async function getListingCtas(slug: string, token?: string): Promise<ListingCtaManagement | null> {
+  try {
+    return (await ctaRequest<{ data: ListingCtaManagement }>(ctaPath(slug), token)).data;
+  } catch (error) {
+    if (error instanceof ListingCtaError && (error.status === 404 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+export async function createListingCta(slug: string, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(ctaPath(slug), token, { method: "POST", body: JSON.stringify(input) })).data;
+}
+
+export async function updateListingCta(slug: string, id: number, input: ListingCtaInput, token?: string): Promise<ListingCtaRow> {
+  return (await ctaRequest<{ data: ListingCtaRow }>(`${ctaPath(slug)}/${id}`, token, { method: "PATCH", body: JSON.stringify(input) })).data;
+}
+
+export function deleteListingCta(slug: string, id: number, token?: string): Promise<void> {
+  return ctaRequest<void>(`${ctaPath(slug)}/${id}`, token, { method: "DELETE" });
+}
+
+export async function reorderListingCtas(slug: string, ids: number[], token?: string): Promise<ListingCtaManagement> {
+  return (await ctaRequest<{ data: ListingCtaManagement }>(`${ctaPath(slug)}/reorder`, token, { method: "POST", body: JSON.stringify({ ids }) })).data;
 }

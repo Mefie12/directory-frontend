@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkCheckNotice } from "@/components/dashboard/listing/form/link-check-notice";
 import { useState, forwardRef, useImperativeHandle, useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -21,6 +22,14 @@ import {
 import { cleanPhone, normalizePhoneInput, validatePhone } from "@/lib/phone";
 import { handleSessionExpired } from "@/lib/session";
 import { useAuth } from "@/context/auth-context";
+import { useSearchParams } from "next/navigation";
+import { useOrganizations } from "@/hooks/useOrganizations";
+import { createOrganization, OrganizationApiError } from "@/lib/api";
+import {
+  OrganizationChoicePicker,
+  organizationChoiceError,
+  type OrganizationChoice,
+} from "@/components/dashboard/organizations/creation-organization-picker";
 import { normalizeRole } from "@/lib/roles";
 import {
   DuplicateAssessment,
@@ -35,6 +44,7 @@ import {
   PhoneInput,
 } from "react-international-phone";
 import "react-international-phone/style.css";
+import { getAuthToken } from "@/lib/client-auth";
 
 // --- Validation Schema ---
 export const businessFormSchema = z.object({
@@ -169,6 +179,68 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
     const [duplicateExplanation, setDuplicateExplanation] = useState("");
     const [submitErrors, setSubmitErrors] = useState<string[]>([]);
 
+    // V2 Phase 1 (spec §5, §9.7): which organization a NEW listing is created
+    // under. Only while organizations are on, never for agents (their
+    // listings stay unowned) and never when editing.
+    const searchParams = useSearchParams();
+    const {
+      enabled: organizationsEnabled,
+      creatable: creatableOrganizations,
+      refresh: refreshOrganizations,
+    } = useOrganizations();
+    const showOrganizationChoice =
+      organizationsEnabled && !listingSlug && userRole !== "listing_agent";
+    const [organizationChoice, setOrganizationChoice] = useState<OrganizationChoice | null>(null);
+    const [organizationError, setOrganizationError] = useState<string | null>(null);
+
+    useEffect(() => {
+      if (!showOrganizationChoice || organizationChoice) return;
+      const requested = searchParams.get("organization");
+      const preferred =
+        creatableOrganizations.find((org) => org.slug === requested) ??
+        creatableOrganizations.find((org) => org.is_primary_owner) ??
+        creatableOrganizations[0];
+      setOrganizationChoice(
+        preferred
+          ? { mode: "existing", organizationId: preferred.id }
+          : { mode: "new", name: [user?.first_name, user?.last_name].filter(Boolean).join(" "), country: "" },
+      );
+    }, [showOrganizationChoice, organizationChoice, creatableOrganizations, searchParams, user?.first_name, user?.last_name]);
+
+    /**
+     * The organization id to send, creating a new organization first if the
+     * user chose one. Once created, the choice switches to it so a retry never
+     * creates a second organization. Returns null when creation must stop.
+     */
+    const resolveOrganizationId = async (): Promise<number | null> => {
+      const problem = organizationChoiceError(organizationChoice);
+      if (problem || !organizationChoice) {
+        setOrganizationError(problem);
+        toast.error(problem ?? "Choose an organization.");
+        return null;
+      }
+      setOrganizationError(null);
+      if (organizationChoice.mode === "existing") return organizationChoice.organizationId;
+
+      try {
+        const created = await createOrganization(
+          { name: organizationChoice.name.trim(), country: organizationChoice.country.trim() },
+          getAuthToken() ?? undefined,
+        );
+        setOrganizationChoice({ mode: "existing", organizationId: created.id });
+        await refreshOrganizations();
+        return created.id;
+      } catch (error) {
+        const message =
+          error instanceof OrganizationApiError
+            ? (Object.values(error.fieldErrors)[0]?.[0] ?? error.message)
+            : "We couldn't create the organization. Please try again.";
+        setOrganizationError(message);
+        toast.error(message);
+        return null;
+      }
+    };
+
     // --- Form ---
     const form = useForm<BusinessFormValues>({
       resolver: zodResolver(businessFormSchema),
@@ -230,7 +302,7 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
           setLoading(true);
           setError(null);
 
-          const token = localStorage.getItem("authToken");
+          const token = getAuthToken();
 
           const response = await fetch(`/api/categories`, {
             headers: {
@@ -425,7 +497,7 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
             : {}),
         };
 
-        const token = localStorage.getItem("authToken");
+        const token = getAuthToken();
 
         try {
           if (!listingSlug && userRole === "listing_agent") {
@@ -469,6 +541,12 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
           // update can produce a hidden-field 422 if stale route/form state
           // disagrees with the canonical listing.
           if (!listingSlug) submissionData.type = listingType;
+
+          if (showOrganizationChoice) {
+            const organizationId = await resolveOrganizationId();
+            if (organizationId === null) return false;
+            submissionData.organization_id = organizationId;
+          }
 
           const endpoint = listingSlug
             ? `/api/listing/${listingSlug}/update`
@@ -530,7 +608,7 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
       const loadExistingData = async () => {
         if (!listingSlug) return;
         try {
-          const token = localStorage.getItem("authToken");
+          const token = getAuthToken();
           const res = await fetch(`/api/listing/${listingSlug}/show`, {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -606,6 +684,18 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
         </div>
 
         <FormErrorSummary errors={submitErrors} />
+
+        {showOrganizationChoice && (
+          <OrganizationChoicePicker
+            organizations={creatableOrganizations}
+            value={organizationChoice}
+            onChange={(choice) => {
+              setOrganizationChoice(choice);
+              setOrganizationError(null);
+            }}
+            error={organizationError}
+          />
+        )}
 
         {!listingSlug && duplicateAssessment?.requires_explanation && (
           <div
@@ -920,6 +1010,7 @@ export const BasicInformationForm = forwardRef<ListingFormHandle, Props>(
                 {errors.website.message}
               </p>
             )}
+            <LinkCheckNotice listingSlug={listingSlug} field="website" />
           </div>
 
           {listingType === "business" && (

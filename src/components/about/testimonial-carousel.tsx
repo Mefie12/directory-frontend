@@ -8,6 +8,7 @@ import TestimonialCard from "./testimonial";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { getAuthToken } from "@/lib/client-auth";
 
 // --- Types ---
 
@@ -141,7 +142,7 @@ export default function TestimonialCarousel() {
     const fetchRatings = async () => {
       setIsLoading(true);
       try {
-        const token = localStorage.getItem("authToken");
+        const token = getAuthToken();
         const API_URL =
           process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
 
@@ -175,7 +176,7 @@ export default function TestimonialCarousel() {
             if (item.user_id && (!item.user || Object.keys(item.user).length === 0)) {
               try {
                 const userRes = await fetch(
-                  `${API_URL}/api/users/${item.user_id}`,
+                  `/api/users/${item.user_id}`,
                   {
                     headers: {
                       Accept: "application/json",

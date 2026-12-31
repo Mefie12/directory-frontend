@@ -9,6 +9,8 @@ import { StepHeader } from "@/components/dashboard/listing/step-header";
 import { StepNavigation } from "@/components/dashboard/listing/step-navigation";
 import { Button } from "@/components/ui/button";
 import { useListing } from "@/context/listing-form-context";
+import { useOrganizations } from "@/hooks/useOrganizations";
+import { PendingReviewBanner } from "@/components/dashboard/listing/pending-review-banner";
 import { ListingFormHandle } from "@/components/dashboard/listing/types";
 import { useRolePath } from "@/hooks/useRolePath";
 import { LISTING_JOURNEYS, ListingType } from "@/lib/listing-form-v2";
@@ -30,6 +32,7 @@ import {
   ListingDirtyGuard,
   useBeforeUnloadWhenDirty,
 } from "@/components/dashboard/listing/listing-dirty-guard";
+import { getAuthToken } from "@/lib/client-auth";
 
 const EDIT_STORAGE_KEY = "listing-edit-step";
 
@@ -43,6 +46,7 @@ export default function EditListingContent() {
   const { myListings } = useRolePath();
 
   const context = useListing();
+  const { sensitiveReview } = useOrganizations();
   const {
     listingType,
     currentStep,
@@ -100,7 +104,7 @@ export default function EditListingContent() {
       try {
         setIsFetching(true);
         setLoadError(null);
-        const token = localStorage.getItem("authToken");
+        const token = getAuthToken();
         const data = await getEditableListing(slug, token ?? undefined);
         const canonicalType: ListingType = data.type;
         setListingType(canonicalType);
@@ -321,7 +325,7 @@ export default function EditListingContent() {
             listingSlug,
             step.key,
             "complete",
-            localStorage.getItem("authToken") ?? undefined,
+            getAuthToken() ?? undefined,
           ).catch(() => undefined);
         }
         setCurrentStep(currentStep + 1);
@@ -366,7 +370,7 @@ export default function EditListingContent() {
         listingSlug,
         step.key,
         "optional",
-        localStorage.getItem("authToken") ?? undefined,
+        getAuthToken() ?? undefined,
       );
       setCurrentStep(currentStep + 1);
     } catch {
@@ -500,9 +504,12 @@ export default function EditListingContent() {
     <>
       {listingStatus === "approved" && (
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm font-medium text-amber-950">
-          This listing is published. Changes saved here are published immediately.
+          {sensitiveReview
+            ? "This listing is published. Most changes go live immediately; changes to the name, category, location or contact email are reviewed first."
+            : "This listing is published. Changes saved here are published immediately."}
         </div>
       )}
+      {sensitiveReview && <PendingReviewBanner listingSlug={listingSlug} isSaving={isSaving} currentStep={currentStep} />}
       <StepHeader
         currentStep={currentStep}
         totalSteps={totalSteps}
@@ -624,7 +631,7 @@ export default function EditListingContent() {
                 listingSlug,
                 step.key,
                 "optional",
-                localStorage.getItem("authToken") ?? undefined,
+                getAuthToken() ?? undefined,
               );
               if (next !== null) setCurrentStep(next);
             } catch {

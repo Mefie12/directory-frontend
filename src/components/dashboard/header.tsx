@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Bell } from "lucide-react";
+import { Bell, Globe } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import Image from "next/image";
 import { useAuth } from "@/context/auth-context";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
+import { getAuthToken as readAuthToken } from "@/lib/client-auth";
 
 // --- Interfaces ---
 
@@ -78,7 +79,7 @@ export default function Header() {
 
   const getAuthToken = () => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem("authToken");
+      return readAuthToken();
     }
     return null;
   };
@@ -213,6 +214,7 @@ export default function Header() {
               </Badge>
             )}
           </div> */}
+
 
           {/* Notifications Dropdown */}
           <div className="flex items-center rounded-full bg-[#E9F0F6] p-2 cursor-pointer relative">
@@ -385,6 +387,17 @@ export default function Header() {
               </div>
 
               <Separator className="mb-2" />
+
+              {/* Context switch: dashboard -> public website (mirrors "Dashboard" in the site navbar) */}
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/"
+                  className="flex items-center gap-2 cursor-pointer py-2.5"
+                >
+                  <Globe className="h-4 w-4 text-gray-900 opacity-70" aria-hidden="true" />
+                  Visit website
+                </Link>
+              </DropdownMenuItem>
 
               <DropdownMenuItem asChild>
                 <Link

@@ -1,21 +1,15 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 import React, { useState, useEffect, useRef } from "react";
 import {
-  Trash,
-  Loader2,
   CheckCircle,
-  AlertTriangle,
 } from "lucide-react";
 import Link from "next/link";
 
 import {
   Dialog,
-  DialogTrigger,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogClose,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
@@ -23,8 +17,8 @@ import Image from "next/image";
 // import PreferenceField from "@/components/dashboard/settings/preference-field";
 import { useAuth } from "@/context/auth-context";
 import { normalizeRole } from "@/lib/roles";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { DeleteAccountCard } from "@/components/account/delete-account-card";
 import { InviteFriendModal } from "@/components/dashboard/invite-friend-modal";
 import {
   changePassword,
@@ -43,6 +37,7 @@ import {
 // Phone Input Imports
 import { PhoneInput } from "react-international-phone";
 import "react-international-phone/style.css";
+import { getAuthToken } from "@/lib/client-auth";
 
 // --- Components (TabNav, Cards, Inputs, Buttons) ---
 
@@ -257,7 +252,6 @@ const SuccessDialog = ({
 export default function Settings() {
   const { refetchUser, user } = useAuth();
   const [activeTab, setActiveTab] = useState("account");
-  const router = useRouter();
 
   // Profile State
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -277,9 +271,6 @@ export default function Settings() {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   // const [isJoiningVendor] = useState(false);
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-  const [deletePassword, setDeletePassword] = useState("");
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
 
   // --- Success Dialog State ---
@@ -323,7 +314,7 @@ export default function Settings() {
   const handleUpdateProfile = async () => {
     setIsUpdatingProfile(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
 
       const body = new FormData();
       body.append("first_name", firstName);
@@ -369,7 +360,7 @@ export default function Settings() {
 
     setIsChangingPassword(true);
     try {
-      const token = localStorage.getItem("authToken");
+      const token = getAuthToken();
       await changePassword(
         {
           currentPassword: passwordData.currentPassword,
@@ -405,7 +396,7 @@ export default function Settings() {
   //   setIsJoiningVendor(true);
   //   try {
   //     const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
-  //     const token = localStorage.getItem("authToken");
+  //     const token = getAuthToken();
 
   //     const headers = {
   //       "Content-Type": "application/json",
@@ -438,51 +429,6 @@ export default function Settings() {
   //     setIsJoiningVendor(false);
   //   }
   // };
-
-  const handleDeleteAccount = async () => {
-    setIsDeletingAccount(true);
-
-    try {
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
-      const token = localStorage.getItem("authToken");
-
-      const headers = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-      };
-
-      const body = {
-        password: deletePassword,
-      };
-
-      const response = await fetch(`${API_URL}/api/delete_account`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.message ||
-            "Incorrect password or failed to delete account.",
-        );
-      }
-
-      localStorage.removeItem("authToken");
-      localStorage.removeItem("user");
-
-      setDeleteDialogOpen(false);
-
-      router.push("/auth/login");
-    } catch (error: any) {
-      console.error("Delete account error:", error);
-      toast(error.message || "Failed to delete account");
-    } finally {
-      setIsDeletingAccount(false);
-    }
-  };
 
   const isProfileFormValid =
     firstName.trim().length > 0 &&
@@ -748,75 +694,7 @@ export default function Settings() {
               )}
             </div>
 
-            {!isListingAgent && <Card className="rounded-2xl mt-6">
-              <div className="p-6 flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    Delete Account
-                  </h3>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Permanently remove your account and all associated data. This action cannot be undone.
-                  </p>
-                </div>
-                <Dialog
-                  open={deleteDialogOpen}
-                  onOpenChange={setDeleteDialogOpen}
-                >
-                  <DialogTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="flex items-center gap-2"
-                    >
-                      Delete
-                      <Trash size={16} />
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent className="max-w-md rounded-2xl">
-                    <DialogHeader>
-                      <div className="mx-auto w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mb-4 text-red-600">
-                        <AlertTriangle size={24} />
-                      </div>
-                      <DialogTitle className="text-center text-xl text-gray-900">
-                        Are you sure?
-                      </DialogTitle>
-                      <DialogDescription className="text-center text-gray-500 mt-2">
-                        This will permanently delete your account, listings, and
-                        remove your data from our servers.
-                      </DialogDescription>
-                    </DialogHeader>
-
-                    <div className="mt-6">
-                      <Label>Confirm Password</Label>
-                      <Input
-                        type="password"
-                        placeholder="Enter your password to confirm"
-                        value={deletePassword}
-                        onChange={(e) => setDeletePassword(e.target.value)}
-                        className="mt-1"
-                      />
-                    </div>
-
-                    <DialogFooter className="mt-6 flex gap-3">
-                      <DialogClose asChild>
-                        <button className="w-full px-4 py-2.5 rounded-lg bg-gray-100 text-gray-700 font-medium hover:bg-gray-200 transition-colors">
-                          Cancel
-                        </button>
-                      </DialogClose>
-                      <button
-                        onClick={handleDeleteAccount}
-                        disabled={!deletePassword || isDeletingAccount}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 text-white font-medium hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isDeletingAccount && (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        )}
-                        {isDeletingAccount ? "Deleting..." : "Delete Account"}
-                      </button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
-              </div>
-            </Card>}
+            <DeleteAccountCard />
           </>
         )}
 
