@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Suspense, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/auth-context";
+import { keepOfferFrom, rememberKeepOffer } from "@/lib/account-deletion";
 import { sessionRequest } from "@/lib/client-auth";
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -86,6 +87,15 @@ function LoginForm() {
     return false;
   };
 
+  /** V2 Phase 7: right password, but the account is due to be deleted. Offer to keep it. */
+  const offerToKeep = (data: Record<string, unknown>): boolean => {
+    const offer = keepOfferFrom(data);
+    if (!offer) return false;
+    rememberKeepOffer(offer);
+    router.push("/auth/keep-account");
+    return true;
+  };
+
   // app/auth/login/page.tsx - Update your handleSubmit function
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,6 +123,7 @@ function LoginForm() {
 
       if (session.mode === "cookie") {
         if (!session.ok) {
+          if (offerToKeep(session.data)) return;
           throw new Error(
             (session.data.message as string) || "Invalid email and password.",
           );
@@ -133,6 +144,7 @@ function LoginForm() {
         data = await response.json();
 
         if (!response.ok) {
+          if (offerToKeep(data)) return;
           throw new Error(
             (data.message as string) || "Invalid email and password.",
           );

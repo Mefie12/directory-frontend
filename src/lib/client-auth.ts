@@ -17,7 +17,7 @@ export function getAuthToken(): string | null {
   return hasSignedInMarker(document.cookie) ? COOKIE_SESSION_SENTINEL : null;
 }
 
-export type SessionStep = "login" | "register" | "verify" | "google" | "token";
+export type SessionStep = "login" | "register" | "verify" | "google" | "token" | "keep";
 
 export type SessionResult =
   | { mode: "legacy" }
