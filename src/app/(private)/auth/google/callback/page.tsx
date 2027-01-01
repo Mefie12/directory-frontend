@@ -11,6 +11,7 @@ import {
   consumeGoogleReturnPath,
   exchangeGoogleCode,
 } from "@/lib/google-auth";
+import { rememberSignInMethod } from "@/lib/last-sign-in";
 
 /**
  * Where Google sign-in lands when the backend sends the person back.
@@ -97,6 +98,8 @@ function GoogleCallback() {
         } else {
           await login(await exchangeGoogleCode(code as string));
         }
+
+        rememberSignInMethod("google");
 
         // Restored from sessionStorage, since the OAuth round trip left this
         // origin and took every bit of in-memory state with it.

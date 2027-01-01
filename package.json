@@ -12,6 +12,7 @@
     "verify:auth-cookie": "node scripts/verify-auth-cookie.mjs",
     "verify:no-direct-auth-calls": "node scripts/verify-no-direct-auth-calls.mjs",
     "verify:public-cache": "node scripts/verify-public-cache.mjs",
+    "verify:last-sign-in": "node scripts/verify-last-sign-in.mjs",
     "e2e:local": "node scripts/e2e-local.mjs"
   },
   "dependencies": {

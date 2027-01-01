@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { Loader2 } from "lucide-react";
 
+import { LastUsedBadge } from "@/components/auth/last-used-badge";
 import { Button } from "@/components/ui/button";
 import { useGoogleAuth } from "@/hooks/use-google-auth";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ export function GoogleSignIn({
   onError,
   disabled,
   className,
+  lastUsed,
 }: {
   label: string;
   loadingLabel?: string;
@@ -32,6 +34,8 @@ export function GoogleSignIn({
   /** True while the sibling password form is submitting. */
   disabled?: boolean;
   className?: string;
+  /** Marks Google as the way this browser last signed in. */
+  lastUsed?: boolean;
 }) {
   const google = useGoogleAuth({ redirectTo });
 
@@ -58,7 +62,7 @@ export function GoogleSignIn({
         reach first.
       */
       className={cn(
-        "w-full h-9 cursor-pointer",
+        "relative w-full h-9 cursor-pointer",
         "focus-visible:border-[#93c01f] focus-visible:ring-[#93c01f]/20",
         className,
       )}
@@ -77,6 +81,7 @@ export function GoogleSignIn({
         />
       )}
       {google.isLoading ? loadingLabel : label}
+      {lastUsed && <LastUsedBadge />}
     </Button>
   );
 }
