@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { lastSignInFrom, type SignInMethod } from "@/lib/last-sign-in";
+import { cn } from "@/lib/utils";
 
 const noSubscribe = () => () => {};
 
@@ -10,10 +11,16 @@ export function useLastSignIn(): SignInMethod | null {
   return useSyncExternalStore(noSubscribe, () => lastSignInFrom(document.cookie), () => null);
 }
 
-/** Sits on the top-right corner of a sign-in button, which must be `relative`. */
-export function LastUsedBadge() {
+/** Place it with `className`: in a row beside a field label, or on a button's corner. */
+export function LastUsedBadge({ id, className }: { id?: string; className?: string }) {
   return (
-    <span className="pointer-events-none absolute -top-2 right-2 rounded-full border border-[#93C01F]/50 bg-[#f4f9e6] px-2 text-[10px] font-semibold leading-4 text-[#4d6410] shadow-sm">
+    <span
+      id={id}
+      className={cn(
+        "pointer-events-none rounded-full border border-[#93C01F]/50 bg-[#f4f9e6] px-2 text-[10px] font-semibold leading-4 text-[#4d6410] shadow-sm",
+        className,
+      )}
+    >
       Last used
     </span>
   );

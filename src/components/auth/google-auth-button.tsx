@@ -81,7 +81,7 @@ export function GoogleSignIn({
         />
       )}
       {google.isLoading ? loadingLabel : label}
-      {lastUsed && <LastUsedBadge />}
+      {lastUsed && <LastUsedBadge className="absolute -top-2 right-2" />}
     </Button>
   );
 }
