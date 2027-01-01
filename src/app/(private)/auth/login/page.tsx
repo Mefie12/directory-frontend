@@ -14,6 +14,8 @@ import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthDivider, GoogleSignIn } from "@/components/auth/google-auth-button";
+import { LastUsedBadge, useLastSignIn } from "@/components/auth/last-used-badge";
+import { rememberSignInMethod } from "@/lib/last-sign-in";
 
 // Login only checks that a password was entered — length/complexity rules
 // belong on signup and password-reset, where a new password is actually
@@ -53,6 +55,7 @@ function LoginForm() {
   const [googleError, setGoogleError] = useState("");
 
   const { login, isUnverified } = useAuth();
+  const lastSignIn = useLastSignIn();
 
   const redirectPath = searchParams.get("redirect") || "/";
 
@@ -91,6 +94,8 @@ function LoginForm() {
   const offerToKeep = (data: Record<string, unknown>): boolean => {
     const offer = keepOfferFrom(data);
     if (!offer) return false;
+    // Only offered when the password was right.
+    rememberSignInMethod("password");
     rememberKeepOffer(offer);
     router.push("/auth/keep-account");
     return true;
@@ -157,6 +162,7 @@ function LoginForm() {
       }
 
       if (token || cookieSession) {
+        rememberSignInMethod("password");
         // Try to login and check if user is verified
         await login(token);
 
@@ -305,6 +311,7 @@ function LoginForm() {
               redirectTo={redirectPath}
               onError={setGoogleError}
               disabled={isLoading}
+              lastUsed={lastSignIn === "google"}
             />
             {googleError && (
               <p role="alert" className="text-red-500 text-sm">
@@ -389,9 +396,10 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={isLoading}
-                className="w-full text-sm bg-[#93C01F] text-white cursor-pointer"
+                className="relative w-full text-sm bg-[#93C01F] text-white cursor-pointer"
               >
                 {isLoading ? "Signing in..." : "Sign in"}
+                {lastSignIn === "password" && <LastUsedBadge />}
               </Button>
 
               <div className=" px-2">
