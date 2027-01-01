@@ -30,6 +30,14 @@ export default function VerifyOtp({
 
   const handleChange = (value: string, index: number) => {
     if (!/^\d*$/.test(value)) return;
+
+    // The phone's code suggestion puts the whole code into one box: spread it.
+    if (value.length >= otp.length) {
+      setOtp(value.slice(0, otp.length).split(""));
+      inputRefs.current[otp.length - 1]?.focus();
+      return;
+    }
+
     const newOtp = [...otp];
     newOtp[index] = value.slice(-1);
     setOtp(newOtp);
@@ -47,6 +55,8 @@ export default function VerifyOtp({
 
   // Added: Auto-fill on paste logic
   const handlePaste = (e: React.ClipboardEvent) => {
+    // Stop the browser also typing the pasted text into the focused box.
+    e.preventDefault();
     const pastedData = e.clipboardData.getData("text").slice(0, 6).split("");
     if (pastedData.every((char) => /^\d$/.test(char))) {
       const newOtp = [...otp];
@@ -79,7 +89,9 @@ export default function VerifyOtp({
               }}
               className="w-10 h-12 sm:w-13 sm:h-14 text-center text-lg sm:text-xl font-bold rounded-lg border-2 border-gray-200 focus:border-[#93C01F] focus:ring-[#93C01F] transition-colors p-0"
               value={digit}
-              maxLength={1}
+              // The first box takes a whole code, for autofill from Mail or SMS.
+              maxLength={i === 0 ? otp.length : 1}
+              autoComplete={i === 0 ? "one-time-code" : "off"}
               inputMode="numeric"
               onPaste={handlePaste}
               onChange={(e) => handleChange(e.target.value, i)}
