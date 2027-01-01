@@ -324,26 +324,29 @@ function LoginForm() {
           <form onSubmit={handleSubmit}>
             <div className="space-y-4">
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="email" className="text-sm">
-                    Email Address <span className="text-red-500">*</span>
-                  </Label>
-                  {lastSignIn === "password" && <LastUsedBadge id="email-last-used" />}
+                <Label htmlFor="email" className="text-sm">
+                  Email Address <span className="text-red-500">*</span>
+                </Label>
+                {/* The badge sits on the field's top edge, as it does on the Google button. */}
+                <div className="relative">
+                  <Input
+                    id="email"
+                    type="email"
+                    aria-describedby={lastSignIn === "password" ? "email-last-used" : undefined}
+                    placeholder="Enter your email"
+                    className={`w-full placeholder:text-xs ${
+                      hasError("email")
+                        ? "border-red-500 focus-visible:ring-red-500"
+                        : ""
+                    }`}
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    onBlur={handleBlur}
+                  />
+                  {lastSignIn === "password" && (
+                    <LastUsedBadge id="email-last-used" className="absolute -top-2 right-2" />
+                  )}
                 </div>
-                <Input
-                  id="email"
-                  type="email"
-                  aria-describedby={lastSignIn === "password" ? "email-last-used" : undefined}
-                  placeholder="Enter your email"
-                  className={`w-full placeholder:text-xs ${
-                    hasError("email")
-                      ? "border-red-500 focus-visible:ring-red-500"
-                      : ""
-                  }`}
-                  value={formData.email}
-                  onChange={handleInputChange}
-                  onBlur={handleBlur}
-                />
                 {errors.email && (
                   <p className="text-red-500 text-sm">{errors.email}</p>
                 )}
