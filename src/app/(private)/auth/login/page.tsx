@@ -324,12 +324,16 @@ function LoginForm() {
           <form onSubmit={handleSubmit}>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email" className="text-sm">
-                  Email Address <span className="text-red-500">*</span>
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="email" className="text-sm">
+                    Email Address <span className="text-red-500">*</span>
+                  </Label>
+                  {lastSignIn === "password" && <LastUsedBadge id="email-last-used" />}
+                </div>
                 <Input
                   id="email"
                   type="email"
+                  aria-describedby={lastSignIn === "password" ? "email-last-used" : undefined}
                   placeholder="Enter your email"
                   className={`w-full placeholder:text-xs ${
                     hasError("email")
@@ -396,10 +400,9 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={isLoading}
-                className="relative w-full text-sm bg-[#93C01F] text-white cursor-pointer"
+                className="w-full text-sm bg-[#93C01F] text-white cursor-pointer"
               >
                 {isLoading ? "Signing in..." : "Sign in"}
-                {lastSignIn === "password" && <LastUsedBadge />}
               </Button>
 
               <div className=" px-2">
