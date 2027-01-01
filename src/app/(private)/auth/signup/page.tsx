@@ -21,6 +21,7 @@ import { getPhoneValidationError, normalizePhone, normalizePhoneInput } from "@/
 import { cn } from "@/lib/utils";
 import { AuthDivider, GoogleSignIn } from "@/components/auth/google-auth-button";
 import { getAuthToken, sessionRequest } from "@/lib/client-auth";
+import { rememberSignInMethod } from "@/lib/last-sign-in";
 
 const signupSchema = z.object({
   first_name: z.string().min(1, "First name is required"),
@@ -170,6 +171,8 @@ function SignupForm() {
           await login(token);
         }
       }
+
+      rememberSignInMethod("password");
 
       toast.success("Registration Successful!", {
         description: "Please check your email for the verification code.",
