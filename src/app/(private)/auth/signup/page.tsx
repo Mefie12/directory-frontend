@@ -297,7 +297,7 @@ function SignupForm() {
   };
 
   return (
-    <div className="relative h-[98vh] flex items-center justify-center px-4 login-bg rounded-2xl">
+    <div className="relative min-h-[98vh] flex items-center justify-center px-4 py-6 login-bg rounded-2xl">
       <div className="absolute inset-0 bg-black/30 rounded-2xl" />
       <Card className="relative z-10 w-full max-w-md rounded-2xl shadow-sm bg-white/95 backdrop-blur-md border-none ">
         <CardHeader className="space-y-1">
