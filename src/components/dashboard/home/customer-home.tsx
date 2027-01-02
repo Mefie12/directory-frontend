@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { InviteFriendModal } from "@/components/dashboard/invite-friend-modal";
 import { ListingCoverMedia } from "@/components/directory/listing-cover-media";
 import { getAuthToken } from "@/lib/client-auth";
+import { bookmarkedListings } from "@/lib/directory/bookmarks";
 
 // --- Types ---
 interface ListingItem {
@@ -49,6 +50,8 @@ interface ApiImage {
 }
 
 interface ApiRawItem {
+  city?: string;
+  country?: string;
   id: number | string;
   slug: string;
   title?: string;
@@ -240,16 +243,7 @@ export default function CustomerHome() {
 
         if (bookmarksRes.ok) {
           const json = await bookmarksRes.json();
-          let rawData: ApiRawItem[] = [];
-          if (json.bookmarks && Array.isArray(json.bookmarks.data)) {
-            rawData = json.bookmarks.data;
-          } else if (Array.isArray(json.data)) {
-            rawData = json.data;
-          } else if (Array.isArray(json.bookmarks)) {
-            rawData = json.bookmarks;
-          } else if (Array.isArray(json)) {
-            rawData = json;
-          }
+          const rawData = bookmarkedListings<ApiRawItem>(json);
 
           const mappedBookmarks: ListingItem[] = rawData.map((item) => {
             let validParamsType: "business" | "event" | "community" =
@@ -318,7 +312,10 @@ export default function CustomerHome() {
               type: validParamsType,
               category: categoryName,
               image: finalImage,
-              location: item.location || "Online",
+              location:
+                [item.city, item.country].filter(Boolean).join(", ") ||
+                item.location ||
+                "Online",
               verified: !!(item.listing_verified ?? item.is_verified),
               description: descriptionText,
               date: item.start_date

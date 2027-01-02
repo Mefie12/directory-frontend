@@ -25,6 +25,7 @@ import type { Event } from "@/components/ux/event-card";
 import CommunityCard from "@/components/communities/community-card";
 import type { CommunityCard as CommunityCardType } from "@/lib/data";
 import { getAuthToken } from "@/lib/client-auth";
+import { bookmarkedListings } from "@/lib/directory/bookmarks";
 
 // --- API shape ---
 interface ApiImage {
@@ -127,7 +128,6 @@ const extractLocation = (item: ApiRawItem): string => {
 };
 
 // --- Map raw API item to typed card data ---
-// Items in json.bookmarks.data ARE the listings directly (no wrapper object).
 const mapToCard = (item: ApiRawItem): MappedItem => {
   const slug = item.slug || String(item.id);
   const name = item.name || item.title || "Untitled";
@@ -236,16 +236,7 @@ export default function Bookmarks() {
 
         const json = await response.json();
 
-        let rawData: ApiRawItem[] = [];
-        if (json.bookmarks && Array.isArray(json.bookmarks.data)) {
-          rawData = json.bookmarks.data;
-        } else if (Array.isArray(json.data)) {
-          rawData = json.data;
-        } else if (Array.isArray(json.bookmarks)) {
-          rawData = json.bookmarks;
-        } else if (Array.isArray(json)) {
-          rawData = json;
-        }
+        const rawData = bookmarkedListings<ApiRawItem>(json);
 
         setAllItems(rawData.map(mapToCard));
       } catch (e) {
