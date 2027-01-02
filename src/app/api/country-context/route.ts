@@ -7,6 +7,7 @@ import {
   isSecureRequest,
   preferenceMutationRateLimited,
 } from "@/lib/bff/country-preference";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 const API_BASE_URL = (
   process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk"
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
   let response: Response;
   try {
     response = await fetch(backendUrl, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...visitorHeaders(request) },
       cache: "no-store",
     });
   } catch (error) {

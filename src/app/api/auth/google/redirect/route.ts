@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 const API_BASE_URL = (
   process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk"
@@ -18,14 +19,14 @@ const API_BASE_URL = (
  * Note this route only *hands out* the URL. Google itself redirects to the
  * backend's own callback, not back through here.
  */
-export async function GET() {
+export async function GET(request: Request) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
   try {
     const response = await fetch(`${API_BASE_URL}/api/auth/google/redirect`, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...visitorHeaders(request) },
       cache: "no-store",
       signal: controller.signal,
     });

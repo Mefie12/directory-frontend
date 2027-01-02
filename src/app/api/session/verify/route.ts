@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authCookieEnabled } from "@/lib/auth-cookie";
 import { API_BASE_URL, finishSession } from "@/lib/bff/session-cookie";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 /** POST /api/session/verify: email OTP verification; the fresh token replaces the cookie (V2 Phase 5.2). */
 export async function POST(request: NextRequest) {
@@ -13,6 +14,7 @@ export async function POST(request: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        ...visitorHeaders(request),
         ...(authorization ? { Authorization: authorization } : {}),
       },
       body: await request.text(),
