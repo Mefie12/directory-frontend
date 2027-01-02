@@ -235,7 +235,7 @@ export default function Navbar() {
             </div>
 
             {/* Desktop Navigation */}
-            <div className="hidden lg:flex lg:items-center lg:space-x-8 flex-1 justify-center">
+            <div className="hidden xl:flex xl:items-center xl:space-x-8 flex-1 justify-center">
               <Link
                 href="/discover"
                 className={`relative text-base font-normal transition-colors ${
@@ -290,7 +290,7 @@ export default function Navbar() {
           </div>
 
           {/* Desktop Right Section */}
-          <div className="hidden lg:flex lg:items-center lg:space-x-3">
+          <div className="hidden xl:flex xl:items-center xl:space-x-3">
             <MasterCountrySelector compact />
             {/*
               Separates the country setting from the account actions, so the
@@ -536,7 +536,7 @@ export default function Navbar() {
           </div>
 
           {/* Mobile country selector and hamburger */}
-          <div className="flex shrink-0 items-center gap-1 lg:hidden">
+          <div className="flex shrink-0 items-center gap-1 xl:hidden">
             <MasterCountrySelector compact />
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
@@ -555,7 +555,7 @@ export default function Navbar() {
 
       {/* Mobile Dropdown */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden fixed left-0 right-0 z-50 bg-(--background-secondary) text-white animate-fadeIn">
+        <div className="xl:hidden fixed left-0 right-0 z-50 bg-(--background-secondary) text-white animate-fadeIn">
           <div className="py-5 flex flex-col space-y-3">
             {loading ? (
               <div className="flex items-center gap-4 px-4">
