@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 const API_BASE_URL = (
   process.env.API_URL ||
@@ -31,6 +32,7 @@ export async function proxyLaravelJson(
       method,
       headers: {
         Accept: "application/json",
+        ...visitorHeaders(request),
         ...(authorization ? { Authorization: authorization } : {}),
         ...(contentType ? { "Content-Type": contentType } : {}),
       },

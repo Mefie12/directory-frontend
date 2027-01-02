@@ -1,5 +1,3 @@
-import { NextRequest } from "next/server";
-
 /**
  * Extracts the real client IP from proxy/CDN headers on an incoming BFF request.
  *
@@ -14,7 +12,7 @@ import { NextRequest } from "next/server";
  * Returns null if no header is present (Laravel falls back to request()->ip() which
  * will resolve to the Next.js server IP and geo will return null gracefully).
  */
-export function extractClientIp(request: NextRequest): string | null {
+export function extractClientIp(request: Pick<Request, "headers">): string | null {
   const forwarded =
     request.headers.get("x-forwarded-for") ||
     request.headers.get("x-real-ip") ||

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authCookieEnabled } from "@/lib/auth-cookie";
 import { API_BASE_URL, finishSession } from "@/lib/bff/session-cookie";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 /**
  * POST /api/session/google {code, state?, scope?}: exchanges the one-time Google code
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: "Google didn't return a sign-in code." }, { status: 422 });
     }
 
-    const upstream = await fetch(url.toString(), { headers: { Accept: "application/json" }, cache: "no-store" });
+    const upstream = await fetch(url.toString(), { headers: { Accept: "application/json", ...visitorHeaders(request) }, cache: "no-store" });
     return await finishSession(request, upstream);
   } catch (error) {
     console.error("session google error:", error);

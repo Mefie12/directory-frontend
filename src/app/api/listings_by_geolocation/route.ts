@@ -1,3 +1,4 @@
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { applyCountryPreference } from "@/lib/bff/country-preference";
 
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     const response = await fetch(backendUrl.toString(), {
       method: "GET",
-      headers,
+      headers: { ...headers, ...visitorHeaders(request) },
       // 30-second cache per unique URL (IP + params) — prevents rapid re-fetches tripping rate limiter
       next: { revalidate: 30 },
     });

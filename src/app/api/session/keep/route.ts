@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authCookieEnabled } from "@/lib/auth-cookie";
 import { API_BASE_URL, finishSession } from "@/lib/bff/session-cookie";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 /** POST /api/session/keep {restore_token}: "Keep my account", then sets the httpOnly session cookie (V2 Phase 7). */
 export async function POST(request: NextRequest) {
@@ -9,7 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     const upstream = await fetch(`${API_BASE_URL}/api/account/deletion/restore`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...visitorHeaders(request) },
       body: await request.text(),
       cache: "no-store",
     });
