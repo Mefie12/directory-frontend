@@ -12,6 +12,7 @@ import { getOrganization, OrganizationApiError, updateOrganization } from "@/lib
 import { getAuthToken } from "@/lib/client-auth";
 import { organizationPath } from "@/lib/workspace";
 import { useOrganizations } from "@/hooks/useOrganizations";
+import { useOrganizationIndustries } from "@/hooks/useOrganizationIndustries";
 import {
   ORG_ENTITY_KIND_LABEL,
   ORG_ROLE_LABEL,
@@ -135,6 +136,11 @@ export function OrganizationWorkspaceHeader() {
   const { active } = useOrganizations();
   const { detail, readOnly, can, holds, reload } = useOrganizationWorkspace();
   const { data: organization, membership } = detail;
+  const industries = organization.industries ?? [];
+  // Only nudge when there is something to choose.
+  const mayAddIndustry = industries.length === 0 && can("organization.update");
+  const industryOptions = useOrganizationIndustries(mayAddIndustry);
+  const suggestIndustry = mayAddIndustry && industryOptions.industries.length > 0;
 
   return (
     <div className="space-y-4">
@@ -168,11 +174,19 @@ export function OrganizationWorkspaceHeader() {
                 </span>
               )}
               {organization.entity_kind && <span>· {ORG_ENTITY_KIND_LABEL[organization.entity_kind]}</span>}
+              {suggestIndustry && (
+                <Link href={organizationPath(organization.slug, "settings")} className="font-medium text-[#5F8B0A] underline-offset-2 hover:underline">
+                  · Add your industry
+                </Link>
+              )}
               <Badge variant="secondary" className="flex items-center gap-1">
                 {membership.is_primary_owner && <Crown className="h-3 w-3" />}
                 {ORG_ROLE_LABEL[membership.role]}
               </Badge>
             </div>
+            {industries.length > 0 && (
+              <p className="mt-1 text-sm text-gray-500">{industries.map((industry) => industry.name).join(", ")}</p>
+            )}
           </div>
         </div>
         {can("listing.create") && (
@@ -242,6 +256,7 @@ export function OrganizationSettingsSection() {
             name: organization.name,
             country: organization.country ?? "",
             entity_kind: organization.entity_kind,
+            industries: organization.industries ?? [],
             email: organization.email ?? "",
             primary_phone: organization.primary_phone ?? "",
           }}
@@ -252,6 +267,7 @@ export function OrganizationSettingsSection() {
                 name: values.name,
                 country: values.country,
                 entity_kind: values.entity_kind,
+                industry_ids: values.industries.map((industry) => industry.id),
                 email: values.email || null,
                 primary_phone: values.primary_phone || null,
               },

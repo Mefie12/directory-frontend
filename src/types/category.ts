@@ -22,7 +22,9 @@ export interface CategoryPermittedActions {
 export interface AdminCategory extends Category {
   archived_at: string | null;
   merged_into: { id: number; name: string; slug: string } | null;
+  offer_as_industry: boolean;
   direct_listing_count: number;
+  organization_count: number;
   child_count: number;
   permitted_actions: CategoryPermittedActions;
 }

@@ -31,9 +31,11 @@ export type OrgPermission =
 export type OrgEntityKind =
   | "company"
   | "sole_trader"
+  | "partnership"
   | "charity"
   | "association"
   | "informal_group"
+  | "public_body"
   | "other";
 
 /** One of the current user's memberships (auth payload and GET /organizations). */
@@ -52,6 +54,15 @@ export interface OrganizationMembership {
   permissions: OrgPermission[];
 }
 
+export const MAX_ORG_INDUSTRIES = 3;
+
+/** A main category an admin offers as an industry. */
+export interface OrganizationIndustry {
+  id: number;
+  name: string;
+  slug: string;
+}
+
 /** An organization profile (GET/POST/PATCH /organizations…). */
 export interface Organization {
   id: number;
@@ -60,6 +71,8 @@ export interface Organization {
   country: string | null;
   type: "standard" | "agency";
   entity_kind: OrgEntityKind | null;
+  /** Main industry first. Present on single-organization responses. */
+  industries?: OrganizationIndustry[];
   status: "active" | "suspended" | "archived";
   status_reason?: string | null;
   verification_status: string;
@@ -95,12 +108,15 @@ export interface CreateOrganizationInput {
   name: string;
   country: string;
   entity_kind?: OrgEntityKind | null;
+  industry_ids?: number[];
 }
 
 export type UpdateOrganizationInput = Partial<{
   name: string;
   country: string;
   entity_kind: OrgEntityKind | null;
+  /** Omit to leave unchanged; [] clears. */
+  industry_ids: number[];
   email: string | null;
   primary_phone: string | null;
   mark_profile_complete: boolean;
@@ -139,9 +155,11 @@ export const ORG_ROLE_LABEL: Record<OrgRole, string> = {
 export const ORG_ENTITY_KIND_LABEL: Record<OrgEntityKind, string> = {
   company: "Company",
   sole_trader: "Sole trader",
+  partnership: "Partnership",
   charity: "Charity",
   association: "Association",
   informal_group: "Informal group",
+  public_body: "Public body",
   other: "Other",
 };
 
