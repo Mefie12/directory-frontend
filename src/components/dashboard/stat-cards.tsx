@@ -5,9 +5,10 @@ interface StatCardProps {
   title: string;
   icon: LucideIcon | string; // <= can be a Lucide icon or image path
   statValue?: number | null; // <= backend value (can be null)
-  trendIconUp: LucideIcon;
-  trendIconDown: LucideIcon;
-  trend: number | null; // positive or negative percentage
+  trendIconUp?: LucideIcon;
+  trendIconDown?: LucideIcon;
+  /** Percentage change; null shows "No changes". Leave out when nothing measures it. */
+  trend?: number | null;
 }
 
 export default function StatCards({
@@ -18,7 +19,7 @@ export default function StatCards({
   trendIconDown: TrendDownIcon,
   trend,
 }: StatCardProps) {
-  const isUp = trend !== null && trend >= 0;
+  const isUp = typeof trend === "number" && trend >= 0;
   const TrendIcon = isUp ? TrendUpIcon : TrendDownIcon;
   const trendColor = isUp ? "text-[#4CAF50]" : "text-[#E65552]";
   const showDash = statValue === null || statValue === undefined;
@@ -42,23 +43,31 @@ export default function StatCards({
       </div>
 
       <div className="px-3">
-        <h2 className="text-lg font-normal text-[#0F1A2A] mb-8">{title}</h2>
+        <h2
+          className={`text-lg font-normal text-[#0F1A2A] ${trend === undefined ? "" : "mb-8"}`}
+        >
+          {title}
+        </h2>
 
-        <div className="flex items-center gap-2 mt-6">
-          {trend === null || trend === 0 ? (
-            <span className="text-[#65758B] text-lg">No changes</span>
-          ) : (
-            <>
-              <TrendIcon
-                className={`${trendColor} w-5 h-5`}
-                strokeWidth={2.5}
-              />
-              <span className="text-[#65758B] text-lg">
-                {`${Math.abs(trend)}% ${isUp ? "up" : "down"} last week`}
-              </span>
-            </>
-          )}
-        </div>
+        {trend !== undefined && (
+          <div className="flex items-center gap-2 mt-6">
+            {trend === null || trend === 0 ? (
+              <span className="text-[#65758B] text-lg">No changes</span>
+            ) : (
+              <>
+                {TrendIcon && (
+                  <TrendIcon
+                    className={`${trendColor} w-5 h-5`}
+                    strokeWidth={2.5}
+                  />
+                )}
+                <span className="text-[#65758B] text-lg">
+                  {`${Math.abs(trend)}% ${isUp ? "up" : "down"} last week`}
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

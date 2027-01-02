@@ -4,9 +4,6 @@
 import { useState, useEffect } from "react";
 import {
   Bookmark,
-  TrendingDown,
-  TrendingUp,
-  Mail,
   Calendar,
   MapPin,
   Star,
@@ -425,31 +422,17 @@ export default function CustomerHome() {
         </div>
       </div>
 
-      {/* Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Stats Row: only figures we actually have */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <StatCard
           title="Bookmarks"
           icon={Bookmark}
           statValue={bookmarks.length}
-          trend={5}
-          trendIconUp={TrendingUp}
-          trendIconDown={TrendingDown}
-        />
-        <StatCard
-          title="Inquiries Received"
-          icon={Mail}
-          statValue={45}
-          trend={18}
-          trendIconUp={TrendingUp}
-          trendIconDown={TrendingDown}
         />
         <StatCard
           title="Events"
           icon={Calendar}
           statValue={eventsNearMe.length}
-          trend={-8}
-          trendIconUp={TrendingUp}
-          trendIconDown={TrendingDown}
         />
       </div>
 
