@@ -28,7 +28,12 @@ export default function NewOrganizationPage() {
             onSubmit={async (values) => {
               const token = getAuthToken() ?? undefined;
               const organization = await createOrganization(
-                { name: values.name, country: values.country, entity_kind: values.entity_kind },
+                {
+                  name: values.name,
+                  country: values.country,
+                  entity_kind: values.entity_kind,
+                  industry_ids: values.industries.map((industry) => industry.id),
+                },
                 token,
               );
               toast.success(`${organization.name} created.`);

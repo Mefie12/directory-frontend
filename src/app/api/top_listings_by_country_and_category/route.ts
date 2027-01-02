@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 const API_BASE_URL = (
   process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk"
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        ...visitorHeaders(request),
         ...(authHeader ? { Authorization: authHeader } : {}),
       },
       cache: "no-store",

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hasUsableAuthorization } from "@/lib/auth-cookie";
 import { applyCountryPreference } from "@/lib/bff/country-preference";
 import { responseHeadersFor } from "@/lib/public-cache";
+import { visitorHeaders } from "@/lib/bff/visitor-headers";
 
 const API_BASE_URL = (
   process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk"
@@ -59,6 +60,7 @@ export async function proxyPublicGet(request: NextRequest, options: Options): Pr
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        ...visitorHeaders(request),
         // Never forward "Bearer null" or the cookie-session placeholder: Laravel treats any Authorization as personal.
         ...(authenticated && authorization ? { Authorization: authorization } : {}),
       },
