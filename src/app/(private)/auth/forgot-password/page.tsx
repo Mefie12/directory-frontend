@@ -6,10 +6,13 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
-export default function ForgotPassword() {
-  const [email, setEmail] = useState("");
+function ForgotPassword() {
+  // Filled in when someone arrives from a reset link that no longer works.
+  const searchParams = useSearchParams();
+  const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -205,5 +208,14 @@ export default function ForgotPassword() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    // `useSearchParams` needs a Suspense boundary for the build.
+    <Suspense>
+      <ForgotPassword />
+    </Suspense>
   );
 }

@@ -8,6 +8,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { checkResetLink, resetPassword } from "@/lib/password-reset";
+
+const MIN_PASSWORD_LENGTH = 6;
+/** The countdown appears once this little time is left. */
+const COUNTDOWN_FROM_SECONDS = 10 * 60;
+const EXPIRED_MESSAGE = "Reset token has expired. Please request a new one.";
 
 export default function ResetPassword() {
   const router = useRouter();
@@ -32,14 +38,44 @@ export default function ResetPassword() {
   const token = searchParams.get("token");
   const email = searchParams.get("email");
 
+  // `deadline` is on this device's clock, but built from the server's seconds left, so a
+  // wrong clock cannot shorten or stretch it.
+  const [checked, setChecked] = useState(false);
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [deadMessage, setDeadMessage] = useState("");
+
   useEffect(() => {
-    // Validate that we have the required parameters
-    if (!token || !email) {
-      setError(
-        "Invalid or expired password reset link. Please request a new reset link.",
-      );
-    }
+    if (!token || !email) return;
+    let cancelled = false;
+    void checkResetLink(email, token).then((link) => {
+      if (cancelled) return;
+      if (link.status === "dead") {
+        setDeadMessage(link.message);
+      } else if (link.secondsLeft !== null) {
+        setDeadline(Date.now() + link.secondsLeft * 1000);
+        setSecondsLeft(link.secondsLeft);
+      }
+      setChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [token, email]);
+
+  useEffect(() => {
+    if (deadline === null || success) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left === 0) setDeadMessage(EXPIRED_MESSAGE);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline, success]);
+
+  const canSubmit =
+    formData.password.length >= MIN_PASSWORD_LENGTH &&
+    formData.password === formData.password_confirmation;
 
   const validateForm = () => {
     const newErrors = {
@@ -51,7 +87,7 @@ export default function ResetPassword() {
     if (!formData.password) {
       newErrors.password = "Password is required";
       isValid = false;
-    } else if (formData.password.length < 6) {
+    } else if (formData.password.length < MIN_PASSWORD_LENGTH) {
       newErrors.password = "Password must be at least 6 characters";
       isValid = false;
     }
@@ -91,33 +127,16 @@ export default function ResetPassword() {
     }
 
     try {
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
+      const result = await resetPassword({ token, email, ...formData });
 
-      // console.log("🚀 Sending password reset request...");
-
-      const response = await fetch(`${API_URL}/api/reset_password`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          token: token,
-          email: email,
-          password: formData.password,
-          password_confirmation: formData.password_confirmation,
-        }),
-      });
-
-      const data = await response.json();
-      // console.log("📥 Response:", data);
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || data.error || "Failed to reset password",
-        );
+      if (!result.ok) {
+        if (result.linkDead) {
+          setDeadMessage(result.message);
+          return;
+        }
+        throw new Error(result.message);
       }
 
-      // console.log("✅ Password reset successfully");
       setSuccess(true);
 
       // Clear form
@@ -131,7 +150,6 @@ export default function ResetPassword() {
         router.push("/auth/login?message=password_reset_success");
       }, 2000);
     } catch (error) {
-      // console.error("❌ Password reset failed:", error);
       setError(
         error instanceof Error
           ? error.message
@@ -162,8 +180,9 @@ export default function ResetPassword() {
     }
   };
 
-  // Show error if token or email is missing
-  if (!token || !email) {
+  const expired = deadMessage.includes("has expired");
+
+  if (!token || !email || deadMessage) {
     return (
       <div className="relative min-h-[98vh] flex items-center justify-center px-4 py-6 login-bg rounded-2xl">
         <div className="absolute inset-0 bg-black/30 rounded-2xl" />
@@ -182,48 +201,31 @@ export default function ResetPassword() {
             </div>
             <div className="space-y-1 mt-0">
               <h2 className="text-4xl font-semibold text-gray-900">
-                Invalid Reset Link
+                {expired ? "Link expired" : "Link not valid"}
               </h2>
               <p className="text-gray-500 text-sm">
-                This password reset link is invalid or has expired
+                {expired
+                  ? "Reset links work for 60 minutes"
+                  : "This link is incomplete, has been used or was replaced by a newer one"}
               </p>
             </div>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              <div className="p-4 rounded-lg bg-red-50 border border-red-200">
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0">
-                    <svg
-                      className="w-5 h-5 text-red-600"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                      />
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-medium text-red-800">
-                      Invalid Reset Link
-                    </h3>
-                    <p className="text-sm text-red-700 mt-1">
-                      {error ||
-                        "This password reset link is invalid or has expired. Please request a new password reset link."}
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <p role="alert" className="text-sm text-gray-600">
+                {email ? (
+                  <>
+                    We can send a new link to <strong className="break-all">{email}</strong>.
+                  </>
+                ) : (
+                  "Ask for a new link and use the newest email we send you."
+                )}
+              </p>
 
               <div className="flex flex-col gap-3">
-                <Link href="/auth/forgot-password">
+                <Link href={email ? `/auth/forgot-password?email=${encodeURIComponent(email)}` : "/auth/forgot-password"}>
                   <Button className="w-full text-sm bg-[#93C01F] text-white cursor-pointer hover:bg-[#7da519]">
-                    Request New Reset Link
+                    Send me a new link
                   </Button>
                 </Link>
 
@@ -258,18 +260,20 @@ export default function ResetPassword() {
           </div>
           <div className="space-y-1 mt-0">
             <h2 className="text-4xl font-semibold text-gray-900">
-              Reset Password
+              Reset your password
             </h2>
             <p className="text-gray-500 text-sm">
-              Create a new password for your account
+              We advise creating a completely different password from your
+              previous one.
             </p>
-            {/* <div className="text-xs text-gray-400 mt-1">
-              Resetting password for: {email}
-            </div> */}
           </div>
         </CardHeader>
         <CardContent>
-          {success ? (
+          {!checked ? (
+            <p role="status" className="py-8 text-center text-sm text-gray-500">
+              Checking your link…
+            </p>
+          ) : success ? (
             <div className="space-y-4">
               <div className="p-4 rounded-lg bg-green-50 border border-green-200">
                 <div className="flex items-start gap-3">
@@ -303,6 +307,21 @@ export default function ResetPassword() {
             <form onSubmit={handleSubmit}>
               <div className="space-y-4">
                 <div className="space-y-2">
+                  <Label htmlFor="email" className="text-sm">
+                    Email
+                  </Label>
+                  {/* Read only, and named "username" so password managers save against it. */}
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="username"
+                    value={email}
+                    readOnly
+                    className="w-full bg-gray-100 text-gray-500"
+                  />
+                </div>
+
+                <div className="space-y-2">
                   <Label htmlFor="password" className="text-sm">
                     New Password <span className="text-red-500">*</span>
                   </Label>
@@ -310,7 +329,8 @@ export default function ResetPassword() {
                     <Input
                       id="password"
                       type={showPassword ? "text" : "password"}
-                      placeholder="Enter your new password"
+                      placeholder="At least 6 characters"
+                      autoComplete="new-password"
                       className="w-full"
                       value={formData.password}
                       onChange={handleInputChange}
@@ -320,6 +340,7 @@ export default function ResetPassword() {
                     <button
                       type="button"
                       className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-700"
+                      aria-label={showPassword ? "Hide new password" : "Show new password"}
                       onClick={() => setShowPassword(!showPassword)}
                     >
                       {showPassword ? (
@@ -343,6 +364,7 @@ export default function ResetPassword() {
                       id="password_confirmation"
                       type={showConfirmPassword ? "text" : "password"}
                       placeholder="Confirm your new password"
+                      autoComplete="new-password"
                       className="w-full"
                       value={formData.password_confirmation}
                       onChange={handleInputChange}
@@ -352,6 +374,7 @@ export default function ResetPassword() {
                     <button
                       type="button"
                       className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-700"
+                      aria-label={showConfirmPassword ? "Hide confirmation" : "Show confirmation"}
                       onClick={() =>
                         setShowConfirmPassword(!showConfirmPassword)
                       }
@@ -363,6 +386,11 @@ export default function ResetPassword() {
                       )}
                     </button>
                   </div>
+                  {formData.password_confirmation.length >= formData.password.length &&
+                    formData.password_confirmation !== formData.password &&
+                    !errors.password_confirmation && (
+                      <p className="text-red-500 text-sm">Passwords do not match</p>
+                    )}
                   {errors.password_confirmation && (
                     <p className="text-red-500 text-sm">
                       {errors.password_confirmation}
@@ -378,11 +406,25 @@ export default function ResetPassword() {
 
                 <Button
                   type="submit"
-                  disabled={isLoading || !token || !email}
+                  disabled={isLoading || !canSubmit}
                   className="w-full text-sm bg-[#93C01F] text-white cursor-pointer hover:bg-[#7da519] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isLoading ? "Resetting Password..." : "Reset Password"}
+                  {isLoading ? "Resetting Password..." : "Reset password"}
                 </Button>
+
+                {deadline !== null && secondsLeft !== null && (
+                  secondsLeft <= COUNTDOWN_FROM_SECONDS ? (
+                    <p role="timer" className="text-center text-sm font-medium text-amber-700">
+                      This link expires in {Math.floor(secondsLeft / 60)}:
+                      {String(secondsLeft % 60).padStart(2, "0")}
+                    </p>
+                  ) : (
+                    <p className="text-center text-xs text-gray-500">
+                      This link works until{" "}
+                      {new Date(deadline).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                  )
+                )}
 
                 <div className="flex items-center justify-center">
                   <Link
