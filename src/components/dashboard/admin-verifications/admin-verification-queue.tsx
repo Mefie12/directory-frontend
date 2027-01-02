@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getAuthToken } from "@/lib/client-auth";
+import { ORG_ENTITY_KIND_LABEL } from "@/types/organization";
 
 const FILTERS = [
   { value: "pending", label: "Pending" },
@@ -158,6 +159,11 @@ function QueueBody() {
                   <p className="font-semibold text-[#1F3A4C]">{r.organization?.name}</p>
                   <p className="text-xs text-gray-500">
                     {r.organization?.country ?? "No country"} · requested by {r.requested_by?.name ?? "unknown"} on {new Date(r.created_at).toLocaleDateString()}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Industry: <span className="text-[#1F3A4C]">{r.organization?.industries?.map((i) => i.name).join(", ") || "Not given"}</span>
+                    {" · "}Legal structure:{" "}
+                    <span className="text-[#1F3A4C]">{r.organization?.entity_kind ? ORG_ENTITY_KIND_LABEL[r.organization.entity_kind] : "Not given"}</span>
                   </p>
                 </div>
                 <Badge variant="outline">{r.status}</Badge>

@@ -54,6 +54,7 @@ interface CategoryFormData {
   description: string;
   parent_slug: string | null;
   make_top_cat: boolean;
+  offer_as_industry: boolean;
   imageFile?: File | null;
 }
 
@@ -91,6 +92,7 @@ const categoryApi = {
     if (formData.description) body.append("description", formData.description);
     if (type === "subCategory" && formData.parent_slug) body.append("parent_slug", formData.parent_slug);
     if (formData.make_top_cat) body.append("is_top_category", "1");
+    if (formData.offer_as_industry) body.append("offer_as_industry", "1");
     if (formData.imageFile) body.append("featured_image", formData.imageFile);
     const response = await fetch("/api/categories", {
       method: "POST",
@@ -105,7 +107,10 @@ const categoryApi = {
     const body = new FormData();
     body.append("name", formData.name);
     if (formData.description) body.append("description", formData.description);
-    if (isMainCategory) body.append("is_top_category", formData.make_top_cat ? "1" : "0");
+    if (isMainCategory) {
+      body.append("is_top_category", formData.make_top_cat ? "1" : "0");
+      body.append("offer_as_industry", formData.offer_as_industry ? "1" : "0");
+    }
     if (formData.imageFile) body.append("featured_image", formData.imageFile);
     const response = await fetch(`/api/categories/${slug}`, {
       method: "PUT",
@@ -144,11 +149,24 @@ const categoryApi = {
   },
 };
 
+/** "3 listings", "1 organization" or "2 listings and 1 organization": what still uses a category. */
+function categoryUsage(category: AdminCategory | null): string {
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const listings = category?.direct_listing_count ?? 0;
+  const organizations = category?.organization_count ?? 0;
+  const parts = [
+    listings > 0 || organizations === 0 ? count(listings, "listing") : null,
+    organizations > 0 ? count(organizations, "organization") : null,
+  ];
+  return `The ${parts.filter(Boolean).join(" and ")}`;
+}
+
 const EMPTY_FORM: CategoryFormData = {
   name: "",
   description: "",
   parent_slug: null,
   make_top_cat: false,
+  offer_as_industry: false,
   imageFile: null,
 };
 
@@ -338,6 +356,7 @@ function CategoriesPageContent() {
             description: row.description,
             parent_slug: subBatchParent.slug,
             make_top_cat: false,
+            offer_as_industry: false,
             imageFile: null,
           },
           "subCategory",
@@ -380,6 +399,7 @@ function CategoriesPageContent() {
       description: category.description || "",
       parent_slug: category.parent_slug,
       make_top_cat: category.is_top_category || false,
+      offer_as_industry: category.offer_as_industry || false,
       imageFile: null,
     });
     setFormDialogOpen(true);
@@ -498,7 +518,7 @@ function CategoriesPageContent() {
       </button>
       <button
         className="p-1 text-gray-400 hover:text-amber-600 disabled:opacity-30 disabled:cursor-not-allowed"
-        title={category.permitted_actions.archive ? "Archive" : "Only an active, unused-by-children leaf with listings can be archived"}
+        title={category.permitted_actions.archive ? "Archive" : "Only an active leaf used by listings or organizations can be archived"}
         disabled={!category.permitted_actions.archive}
         onClick={(e) => {
           e.stopPropagation();
@@ -591,6 +611,11 @@ function CategoriesPageContent() {
                     <div className="flex flex-col gap-1">
                       <div className="flex items-center gap-2">
                         <span>{cat.name}</span>
+                        {cat.offer_as_industry && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#1F3A4C]/10 text-[#1F3A4C]">
+                            Industry
+                          </span>
+                        )}
                         {!!cat.is_top_category && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#93C01F]/15 text-[#5F8B0A]">
                             Top Category
@@ -599,6 +624,7 @@ function CategoriesPageContent() {
                       </div>
                       <span className="text-xs text-gray-400">
                         {cat.direct_listing_count} listing{cat.direct_listing_count === 1 ? "" : "s"} · {cat.child_count} sub{cat.child_count === 1 ? "" : "s"}
+                        {cat.organization_count > 0 && ` · ${cat.organization_count} organization${cat.organization_count === 1 ? "" : "s"}`}
                         {cat.merged_into && ` · merged into ${cat.merged_into.name}`}
                       </span>
                     </div>
@@ -758,6 +784,24 @@ function CategoriesPageContent() {
             {/* Main category only: Make top category */}
             {isMainContext && (
               <div className="space-y-4">
+                {/* Archived categories can't be offered; the server refuses it. */}
+                {!editingCategory?.archived_at && (
+                  <div className="flex items-start space-x-2">
+                    <Checkbox
+                      id="offer_as_industry"
+                      checked={formData.offer_as_industry}
+                      onCheckedChange={(checked) => setFormData((p) => ({ ...p, offer_as_industry: !!checked }))}
+                      className="data-[state=checked]:bg-[#93C01F] data-[state=checked]:border-[#93C01F]"
+                    />
+                    <div className="space-y-1">
+                      <label htmlFor="offer_as_industry" className="text-sm font-medium leading-none">
+                        Offer as an industry
+                      </label>
+                      <p className="text-xs text-gray-400">Organizations can pick it on their profile.</p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="make_top_cat"
@@ -971,9 +1015,8 @@ function CategoriesPageContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>Archive &quot;{categoryToArchive?.name}&quot;?</AlertDialogTitle>
             <AlertDialogDescription>
-              The {categoryToArchive?.direct_listing_count} listing{categoryToArchive?.direct_listing_count === 1 ? "" : "s"} currently
-              using this category will keep it. New assignments will be blocked, and it will be removed from
-              selectors and public discovery.
+              {categoryUsage(categoryToArchive)} currently using this category will keep it. New assignments will be
+              blocked, and it will be removed from selectors and public discovery.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1015,9 +1058,8 @@ function CategoriesPageContent() {
             <AlertDialogDescription asChild>
               <div className="space-y-3 text-sm text-gray-600">
                 <p>
-                  All {categoryToMerge?.direct_listing_count} listing{categoryToMerge?.direct_listing_count === 1 ? "" : "s"} directly
-                  assigned to &quot;{categoryToMerge?.name}&quot; will move to the replacement below. &quot;{categoryToMerge?.name}&quot; will
-                  then be archived.
+                  {categoryUsage(categoryToMerge)} using &quot;{categoryToMerge?.name}&quot; will move to the replacement below.
+                  &quot;{categoryToMerge?.name}&quot; will then be archived.
                 </p>
                 <div className="space-y-1">
                   <Label className="text-gray-600">Replacement category</Label>

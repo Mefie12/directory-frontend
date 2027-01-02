@@ -10,6 +10,8 @@ import type {
   AdminOrganizationPage,
   ArchiveBlockingListing,
   CreateOrganizationInput,
+  OrgEntityKind,
+  OrganizationIndustry,
   InvitePreview,
   OrganizationInvite,
   OrgRole,
@@ -2665,6 +2667,11 @@ export async function getMyOrganizations(token?: string): Promise<OrganizationMe
   return data.data;
 }
 
+export async function getOrganizationIndustries(token?: string): Promise<OrganizationIndustry[]> {
+  const data = await organizationRequest<{ data: OrganizationIndustry[] }>('/api/organization-industries', token);
+  return data.data;
+}
+
 export async function createOrganization(input: CreateOrganizationInput, token?: string): Promise<Organization> {
   const data = await organizationRequest<{ data: Organization }>('/api/organizations', token, {
     method: 'POST',
@@ -3304,7 +3311,15 @@ export interface OrgVerificationRequest {
   decision_reason: string | null;
   decided_at: string | null;
   created_at: string;
-  organization?: { id: number; slug: string; name: string; country: string | null; verification_status: OrgVerificationStatus };
+  organization?: {
+    id: number;
+    slug: string;
+    name: string;
+    country: string | null;
+    entity_kind?: OrgEntityKind | null;
+    industries?: OrganizationIndustry[];
+    verification_status: OrgVerificationStatus;
+  };
   requested_by?: { id: number; name: string; email: string } | null;
   evidence?: OrgVerificationEvidenceItem[];
 }

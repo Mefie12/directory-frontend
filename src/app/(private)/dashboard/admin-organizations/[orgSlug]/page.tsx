@@ -22,7 +22,7 @@ import {
   suspendOrganization,
   unsuspendOrganization,
 } from "@/lib/api";
-import { ORG_ROLE_LABEL, type AdminOrganizationDetail } from "@/types/organization";
+import { ORG_ENTITY_KIND_LABEL, ORG_ROLE_LABEL, type AdminOrganizationDetail } from "@/types/organization";
 import { getAuthToken } from "@/lib/client-auth";
 
 const token = () => getAuthToken() ?? undefined;
@@ -89,6 +89,16 @@ function AdminOrganizationDetailView({ slug }: { slug: string }) {
             </Badge>
             {organization.status_reason && <>Reason: {organization.status_reason}</>}
           </p>
+          <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+            <div className="flex gap-1.5">
+              <dt className="text-gray-500">Industry:</dt>
+              <dd className="text-[#1F3A4C]">{organization.industries?.map((i) => i.name).join(", ") || "Not given"}</dd>
+            </div>
+            <div className="flex gap-1.5">
+              <dt className="text-gray-500">Legal structure:</dt>
+              <dd className="text-[#1F3A4C]">{organization.entity_kind ? ORG_ENTITY_KIND_LABEL[organization.entity_kind] : "Not given"}</dd>
+            </div>
+          </dl>
         </div>
         <div className="flex flex-wrap gap-2">
           {organization.status === "suspended" ? (
