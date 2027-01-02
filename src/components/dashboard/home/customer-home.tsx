@@ -18,7 +18,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/context/auth-context";
 import { useRouter } from "next/navigation";
-import { cn } from "@/lib/utils";
+import { cn, stripHtml } from "@/lib/utils";
 import { InviteFriendModal } from "@/components/dashboard/invite-friend-modal";
 import { ListingCoverMedia } from "@/components/directory/listing-cover-media";
 import { getAuthToken } from "@/lib/client-auth";
@@ -73,6 +73,7 @@ interface ApiRawItem {
   start_date?: string;
   rating?: number | string;
   reviews_count?: number | string;
+  ratings_count?: number | string;
 }
 
 // --- 1. ROBUST IMAGE HELPER ---
@@ -317,12 +318,12 @@ export default function CustomerHome() {
                 item.location ||
                 "Online",
               verified: !!(item.listing_verified ?? item.is_verified),
-              description: descriptionText,
+              description: stripHtml(descriptionText),
               date: item.start_date
                 ? `${new Date(item.start_date).toLocaleDateString()}`
                 : undefined,
               rating: Number(item.rating) || 0,
-              reviews: item.reviews_count ? String(item.reviews_count) : "0",
+              reviews: String(item.ratings_count ?? item.reviews_count ?? 0),
             };
           });
           setBookmarks(mappedBookmarks);
