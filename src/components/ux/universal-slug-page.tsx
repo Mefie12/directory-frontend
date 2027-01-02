@@ -1447,16 +1447,30 @@ export default function UniversalSlugPage({
       const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://me-fie.co.uk";
 
       try {
-        const listingResponse = await fetch(
+        const listingHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        };
+        let listingResponse = await fetch(
           // V2 Phase 5.1b: the wizard's "Preview as visitor" must not count as a view.
           `${API_URL}/api/listing/${slug}/show${previewMode ? "?track=0" : ""}`,
-          {
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-          },
+          { headers: listingHeaders },
         );
+
+        // A listing that is not approved yet is a 404 to the public. Its managers
+        // can still open or preview it, so ask again as the signed-in user.
+        const managerToken = getAuthToken();
+        if (listingResponse.status === 404 && managerToken) {
+          listingResponse = await fetch(
+            `${API_URL}/api/listing/${slug}/show?track=0`,
+            {
+              headers: {
+                ...listingHeaders,
+                Authorization: `Bearer ${managerToken}`,
+              },
+            },
+          );
+        }
 
         if (listingResponse.ok) {
           const json = await listingResponse.json();
