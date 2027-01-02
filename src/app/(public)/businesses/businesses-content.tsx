@@ -2,7 +2,6 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import BusinessSection from "@/components/business/business-section";
 import { BusinessCard } from "@/components/ux/business-card";
@@ -10,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { DirectoryPageShell } from "@/components/directory/directory-page-shell";
 import { useDirectoryListings } from "@/lib/directory/use-directory-listings";
 import { mapBusiness, ProcessedBusiness } from "./map-business";
+import { countryHeading } from "@/lib/directory/country-heading";
 
 // BusinessSection expects the `Business` shape from @/lib/api where `image`
 // is `string[]`. ProcessedBusiness uses a single string plus a separate
@@ -32,28 +32,13 @@ export default function BusinessesContent() {
       forwardParams: ["category_id", "category_slug", "country"],
     });
 
-  const locationLabel = filterCountry
-    ? `in ${filterCountry}`
-    : fallbackContext.applied && fallbackContext.fallbackCountry
-    ? `in ${fallbackContext.fallbackCountry}`
-    : detectedCountry
-    ? "near you"
-    : null;
-
-  const heroTitle = locationLabel
-    ? `Top Businesses ${locationLabel}`
-    : "Top Businesses";
-
-  const sortedItems = useMemo(
-    () =>
-      [...items].sort((a, b) => {
-        // Verified businesses always appear before unverified
-        if (a.verified !== b.verified) return a.verified ? -1 : 1;
-        // Within the same verification group, highest rating first
-        return b.rating - a.rating;
-      }),
-    [items]
-  );
+  const heroTitle = countryHeading({
+    label: "Top Businesses",
+    servingLabel: "Businesses serving",
+    country: filterCountry || detectedCountry,
+    itemCountries: items.map((item) => item.country),
+    fallbackCountry: filterCountry ? null : fallbackContext.applied ? fallbackContext.fallbackCountry : null,
+  });
 
   const handleJoinAsVendor = () => {
     router.push("/claim");
@@ -63,7 +48,7 @@ export default function BusinessesContent() {
     <DirectoryPageShell<ProcessedBusiness>
       mainCategorySlug="business"
       context="businesses"
-      items={sortedItems}
+      items={items}
       isLoading={isLoading}
       detectedCountry={detectedCountry}
       fallbackContext={fallbackContext}
@@ -76,7 +61,7 @@ export default function BusinessesContent() {
       gridTitle="All businesses"
       renderHero={(heroItems) => (
         <BusinessSection
-          businesses={heroItems.filter((b) => b.verified).map(adapt)}
+          businesses={heroItems.map(adapt)}
           title={heroTitle}
         />
       )}

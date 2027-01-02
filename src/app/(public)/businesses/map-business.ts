@@ -49,7 +49,7 @@ export function mapBusiness(item: ApiListing): ProcessedBusiness {
     category: categoryName,
     categorySlugs,
     type: "business",
-    country: item.country || "Ghana",
+    country: item.country || "",
     createdAt: item.created_at ? new Date(item.created_at) : new Date(),
     reachBadge: item.reach_badge,
   };

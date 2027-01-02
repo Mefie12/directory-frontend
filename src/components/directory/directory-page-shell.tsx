@@ -298,7 +298,6 @@ export function DirectoryPageShell<T>({
 
   const headerFilteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const targetCountry = selectedCountry.trim().toLowerCase();
 
     return items.filter((item) => {
       const record = item as Record<string, unknown>;
@@ -318,12 +317,6 @@ export function DirectoryPageShell<T>({
         );
       if (!passesSearch) return false;
 
-      if (targetCountry) {
-        const itemCountry = record.country?.toString().toLowerCase();
-        const itemLocation = record.location?.toString().toLowerCase();
-        if (itemCountry !== targetCountry && !itemLocation?.includes(targetCountry)) return false;
-      }
-
       // Client-side date filter (v2 pattern): ISO string comparison
       if (dateFrom || dateTo) {
         const raw = record.startDateRaw as string | undefined;
@@ -335,7 +328,7 @@ export function DirectoryPageShell<T>({
 
       return true;
     });
-  }, [items, searchQuery, selectedCountry, dateFrom, dateTo]);
+  }, [items, searchQuery, dateFrom, dateTo]);
 
   const grouped = useMemo(() => {
     return headerFilteredItems.reduce<Record<string, T[]>>((acc, item) => {

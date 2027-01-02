@@ -17,6 +17,7 @@ import type { CuratedCollection } from "@/types/curated-collections";
 import { processImages, resolveCoverUrl } from "@/lib/directory/image-utils";
 import { X } from "lucide-react";
 import { useCountryContext } from "@/context/country-context";
+import { countryHeading } from "@/lib/directory/country-heading";
 // import { CountryFallbackNotice } from "@/components/directory/country-fallback-notice";
 import type { CountryFallbackContext } from "@/lib/directory/types";
 // --- Interfaces ---
@@ -99,6 +100,13 @@ const classifyListing = (
 };
 
 
+interface RowCountry {
+  itemCountries: (string | null | undefined)[];
+  fallbackCountry: string | null;
+}
+
+const EMPTY_ROW: RowCountry = { itemCountries: [], fallbackCountry: null };
+
 function DiscoverContent() {
   const { masterCountry } = useCountryContext();
   const router = useRouter();
@@ -121,23 +129,15 @@ function DiscoverContent() {
   const detectedCountryRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
 
-  // Top 15 businesses sorted by highest rating — derived from geo-filtered state
-  const topBusinesses = useMemo(
-    () =>
-      [...businesses]
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-        .slice(0, 15),
-    [businesses]
-  );
+  // The API already orders them (local, verified, rating), so only cut to 15.
+  const topBusinesses = useMemo(() => businesses.slice(0, 15), [businesses]);
+  const topCommunities = useMemo(() => communities.slice(0, 15), [communities]);
 
-  // Top 15 communities sorted by highest rating — derived from geo-filtered state
-  const topCommunities = useMemo(
-    () =>
-      [...communities]
-        .sort((a, b) => (b.rating || 0) - (a.rating || 0))
-        .slice(0, 15),
-    [communities]
-  );
+  // Each row words its own heading from its own listings.
+  const [rows, setRows] = useState<Record<"business" | "community", RowCountry>>({
+    business: EMPTY_ROW,
+    community: EMPTY_ROW,
+  });
 
   const handleClickEvent = () => {
     router.push("/claim");
@@ -302,15 +302,24 @@ function DiscoverContent() {
           bizJson?.meta?.detected_country ??
           comJson?.meta?.detected_country ??
           null;
-        const fallbackCountry =
-          bizJson?.meta?.fallback_country ??
-          comJson?.meta?.fallback_country ??
-          null;
-        const fallbackApplied =
-          !filterCountry &&
-          !!fallbackCountry &&
-          ((bizJson?.meta?.fallback_applied === true && bizData.length > 0) ||
-            (comJson?.meta?.fallback_applied === true && comData.length > 0));
+        const rowCountry = (
+          json: typeof bizJson,
+          data: ApiListing[],
+        ): RowCountry => ({
+          itemCountries: data.map((item) => item.country),
+          fallbackCountry:
+            !filterCountry && json?.meta?.fallback_applied === true && data.length > 0
+              ? (json.meta.fallback_country ?? null)
+              : null,
+        });
+        const business = rowCountry(bizJson, bizData);
+        const community = rowCountry(comJson, comData);
+        setRows({ business, community });
+
+        // Events and collections only move to the fallback country when
+        // neither row has anything for the visitor's own.
+        const fallbackApplied = !!(business.fallbackCountry && community.fallbackCountry);
+        const fallbackCountry = business.fallbackCountry;
         setFallbackContext({
           applied: fallbackApplied,
           sourceCountry: detected,
@@ -375,17 +384,18 @@ function DiscoverContent() {
     return () => { stale = true; };
   }, [filterCountry, filterQuery, masterCountry?.code]);
 
-  // G-09 / G-14: Carousel titles reflect whether geo worked, a country was manually chosen, or we're in global fallback
-  const locationLabel = filterCountry
-    ? `in ${filterCountry}`
-    : fallbackContext.applied && fallbackContext.fallbackCountry
-    ? `in ${fallbackContext.fallbackCountry}`
-    : detectedCountry
-    ? "near you"
-    : null;
-
-  const businessTitle = locationLabel ? `Top Businesses ${locationLabel}` : "Top Businesses";
-  const communityTitle = locationLabel ? `Popular communities ${locationLabel}` : "Popular communities";
+  const rowCountryName = filterCountry || detectedCountry;
+  const businessTitle = countryHeading({
+    label: "Top Businesses",
+    servingLabel: "Businesses serving",
+    country: rowCountryName,
+    ...rows.business,
+  });
+  const communityTitle = countryHeading({
+    label: "Popular communities",
+    country: rowCountryName,
+    ...rows.community,
+  });
 
   // Client-side date filter (v2 pattern): ISO string comparison on startDateRaw
   const filterByDate = (events: any[]) => {

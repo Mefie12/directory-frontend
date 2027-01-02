@@ -20,6 +20,7 @@ import { countries as allCountries } from "country-data-list";
 import { stripHtml } from "@/lib/utils";
 import { ListingCoverMedia } from "@/components/directory/listing-cover-media";
 import { processImages, resolveCoverUrl } from "@/lib/directory/image-utils";
+import { countryHeading } from "@/lib/directory/country-heading";
 
 // Types
 export type Business = (typeof BusinessCard)["prototype"]["props"]["business"];
@@ -44,6 +45,15 @@ interface TopCategory {
 }
 
 // --- API Interfaces ---
+interface RowCountry {
+  itemCountries: (string | null | undefined)[];
+  fallbackCountry: string | null;
+}
+
+type RowType = "business" | "event" | "community";
+
+const EMPTY_ROW: RowCountry = { itemCountries: [], fallbackCountry: null };
+
 interface ApiImage {
   id?: number;
   original: string;
@@ -131,6 +141,19 @@ export default function HomeContent() {
     [],
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [rows, setRows] = useState<Record<RowType, RowCountry>>({
+    business: EMPTY_ROW,
+    event: EMPTY_ROW,
+    community: EMPTY_ROW,
+  });
+
+  const headingFor = (type: RowType, label: string, servingLabel?: string) =>
+    countryHeading({
+      label,
+      servingLabel,
+      country: selectedCountry || detectedCountry,
+      ...rows[type],
+    });
 
   const handleClickEvent = () => {
     router.push("/claim");
@@ -220,21 +243,46 @@ export default function HomeContent() {
       try {
         setIsLoading(true);
 
-        const endpoint = selectedCountry
-          ? `/api/all_listings_by_country_and_category?country=${encodeURIComponent(selectedCountry)}&per_page=12`
-          : `/api/listings_by_geolocation?per_page=12`;
+        // One request per row, so each can fall back and be named on its own.
+        const loadRow = async (type: string, perPage: number) => {
+          const endpoint = selectedCountry
+            ? `/api/all_listings_by_country_and_category?country=${encodeURIComponent(selectedCountry)}&type=${type}&per_page=${perPage}`
+            : `/api/listings_by_geolocation?type=${type}&per_page=${perPage}`;
 
-        const response = await fetch(endpoint, {
-          headers: { Accept: "application/json" },
+          const response = await fetch(endpoint, {
+            headers: { Accept: "application/json" },
+          });
+
+          if (!response.ok)
+            throw new Error(`HTTP error! status: ${response.status}`);
+
+          const json = await response.json();
+          const data: ApiListing[] = json.data || json.listings || [];
+          const row: RowCountry = {
+            itemCountries: data.map((item) => item.country),
+            fallbackCountry:
+              !selectedCountry && json.meta?.fallback_applied === true && data.length > 0
+                ? (json.meta.fallback_country ?? null)
+                : null,
+          };
+
+          return { data, row, detected: (json.meta?.detected_country ?? "") as string };
+        };
+
+        const [businessRow, eventRow, communityRow] = await Promise.all([
+          loadRow("business", 12),
+          loadRow("event", 12),
+          loadRow("community", 4),
+        ]);
+
+        const data = [...businessRow.data, ...eventRow.data, ...communityRow.data];
+        setRows({
+          business: businessRow.row,
+          event: eventRow.row,
+          community: communityRow.row,
         });
 
-        if (!response.ok)
-          throw new Error(`HTTP error! status: ${response.status}`);
-
-        const json = await response.json();
-        const data: ApiListing[] = json.data || json.listings || [];
-
-        const detected: string = json.meta?.detected_country ?? "";
+        const detected = businessRow.detected || communityRow.detected || eventRow.detected;
         if (detected && !selectedCountry) setDetectedCountry(detected);
 
         const businesses: Business[] = [];
@@ -488,10 +536,10 @@ export default function HomeContent() {
           <div className="flex flex-row justify-between items-end md:items-center gap-3 mb-8">
             <div className="flex flex-col space-y-2">
               <h2 className="font-semibold text-xl md:text-4xl">
-                Featured Businesses
+                {headingFor("business", "Featured Businesses", "Businesses serving")}
               </h2>
               <p className="font-normal text-sm md:text-base">
-                Discover top-rated businesses near you
+                Discover top-rated businesses
               </p>
             </div>
             <Link href="/businesses" className="text-[#275782] font-medium">
@@ -512,7 +560,7 @@ export default function HomeContent() {
           <div className="flex flex-row justify-between items-end md:items-center gap-3 mb-8">
             <div className="flex flex-col space-y-2">
               <h2 className="font-semibold text-xl md:text-4xl">
-                Upcoming Events
+                {headingFor("event", "Upcoming Events")}
               </h2>
               <p className="font-normal text-sm md:text-base">
                 Don&apos;t miss these amazing cultural events
@@ -536,7 +584,7 @@ export default function HomeContent() {
           <div className="flex flex-row justify-between items-center md:items-center gap-3 mb-10">
             <div className="flex flex-col space-y-2">
               <h2 className="font-semibold text-xl md:text-4xl">
-                Communities You Can Explore
+                {headingFor("community", "Communities You Can Explore")}
               </h2>
               <p className="font-normal text-sm md:text-base">
                 Join supportive network that celebrates african heritage
